@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="ru" class="no-js" data-demo>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Потанцуем! — студия движения в Чебоксарах: балет, эстрадный и современный танец для детей</title>
+  <meta name="description" content="Студия движения «Потанцуем!» в Чебоксарах: балет, эстрадный и современный танец для детей от 3 до 16 лет по методике А. Я. Вагановой, утренние тренировки для взрослых. Два адреса: Университетская, 2/1 и Чапаева, 19.">
+  <meta name="theme-color" content="#3e0c25">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="ru_RU">
+  <meta property="og:title" content="Потанцуем! — студия движения в Чебоксарах">
+  <meta property="og:description" content="Балет, эстрадный и современный танец для детей от 3 до 16 лет. Утренние тренировки для взрослых. Подберите группу по возрасту и запишитесь на пробное.">
+  <meta property="og:url" content="https://candellak1.github.io/potancuem/">
+  <meta property="og:image" content="https://candellak1.github.io/potancuem/img/og.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="./img/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./img/apple-touch-icon.png">
+
+  <script>
+    // До отрисовки: включаем JS-режим и решаем, нужен ли занавес.
+    (function () {
+      var d = document.documentElement;
+      d.classList.remove('no-js');
+      d.classList.add('js');
+      var seen = false;
+      try { seen = sessionStorage.getItem('pt-curtain') === '1'; } catch (e) {}
+      if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches) d.classList.add('curtain-open', 'curtain-instant');
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Jost:wght@400;500&family=Marck+Script&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Jost:wght@400;500&family=Marck+Script&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Jost:wght@400;500&family=Marck+Script&display=swap"></noscript>
+  <link rel="stylesheet" href="./css/style.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "DanceSchool",
+    "name": "Студия движения «Потанцуем!»",
+    "alternateName": "Потанцуем!",
+    "description": "Балет, эстрадный и современный танец для детей от 3 до 16 лет, утренние тренировки для взрослых. Занятия по методике А. Я. Вагановой.",
+    "url": "https://candellak1.github.io/potancuem/",
+    "telephone": "+7 905 342-29-66",
+    "address": [
+      {
+        "@type": "PostalAddress",
+        "streetAddress": "Университетская улица, 2/1",
+        "addressLocality": "Чебоксары",
+        "addressCountry": "RU"
+      },
+      {
+        "@type": "PostalAddress",
+        "streetAddress": "улица Чапаева, 19 (Ледовый дворец «Арена», 2 этаж, зал 201)",
+        "addressLocality": "Чебоксары",
+        "addressCountry": "RU"
+      }
+    ],
+    "sameAs": ["https://vk.com/potancuem21", "https://t.me/potancuem_dance_bot"]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">К содержанию</a>
+
+  <p class="demo-strip demo-only">Демо-версия, подготовлена для студии движения «Потанцуем!»</p>
+
+  <header class="masthead" id="masthead">
+    <div class="masthead__row">
+      <a class="mark" href="#top" aria-label="Потанцуем! — студия движения, Чебоксары. В начало страницы">
+        <span class="mark__name">Потанцуем!</span>
+        <span class="mark__sub">студия движения <i aria-hidden="true">✦</i>&nbsp;Чебоксары</span>
+      </a>
+      <nav class="nav" id="nav" aria-label="Разделы страницы">
+        <ul class="nav__list">
+          <li><a href="#groups">Группы</a></li>
+          <li><a href="#schedule">Расписание</a></li>
+          <li><a href="#adults">Взрослым</a></li>
+          <li><a href="#stage">Сцена</a></li>
+          <li><a href="#contacts">Адреса</a></li>
+        </ul>
+      </nav>
+      <a class="btn btn--sm masthead__cta" href="#signup"><span>Записаться<span class="hide-sm"> на пробное</span></span></a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav">
+        <span class="nav-toggle__bars" aria-hidden="true"></span>
+        <span class="sr-only">Меню</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Лента пуанта: прорисовывается по мере прокрутки, она же индикатор прогресса -->
+  <svg class="ribbon" id="ribbon" aria-hidden="true" focusable="false">
+    <path class="ribbon__track ribbon__a" d=""/>
+    <path class="ribbon__track ribbon__b" d=""/>
+    <path class="ribbon__ink ribbon__a" d=""/>
+    <path class="ribbon__ink ribbon__b" d=""/>
+  </svg>
+
+  <main id="main">
+
+    <!-- АКТ I -->
+    <section class="stage" id="top" aria-labelledby="stage-title">
+      <div class="stage__beam" id="beam" aria-hidden="true"><i class="stage__dust"></i></div>
+      <div class="stage__floor" aria-hidden="true"></div>
+
+      <div class="stage__inner">
+        <p class="act-mark act-mark--light">Акт I <span>Знакомство</span></p>
+        <figure class="stage__quote">
+          <blockquote><p>«Движение —<br> это жизнь!»</p></blockquote>
+          <figcaption>Ульяна Борисовна Альпидовская, руководитель студии</figcaption>
+        </figure>
+        <h1 class="stage__title" id="stage-title">Студия движения <span class="script">«Потанцуем!»</span></h1>
+        <p class="stage__lead">Балет, эстрадный и современный танец для детей от 3 до 16 лет. Утренние тренировки для взрослых. Занятия по методике А.&nbsp;Я.&nbsp;Вагановой.</p>
+        <div class="stage__cta">
+          <a class="btn" href="#signup"><span>Записаться на пробное</span></a>
+          <a class="btn btn--ghost" href="#groups"><span>Подобрать группу по возрасту</span></a>
+        </div>
+        <p class="stage__tg">или <a class="tg-link" href="https://t.me/potancuem_dance_bot?start=trial" target="_blank" rel="noopener">запишитесь через Telegram-бота</a></p>
+        <ul class="stage__trust">
+          <li>Руководят: Народная артистка Чувашской Республики и ведущая балерина Чувашского театра оперы и балета</li>
+          <li>Два адреса в Чебоксарах: Университетская, 2/1 и Чапаева, 19</li>
+        </ul>
+      </div>
+
+      <div class="playbill">
+        <div class="playbill__track" id="playbill">
+          <p class="playbill__line">
+            <span>Балет</span><span>Эстрадный танец</span><span>Современная хореография</span><span>Растяжка</span><span>Ритмика</span><span>Гимнастика</span><span>Акробатика</span><span>Актёрское мастерство</span>
+          </p>
+          <p class="playbill__line" aria-hidden="true">
+            <span>Балет</span><span>Эстрадный танец</span><span>Современная хореография</span><span>Растяжка</span><span>Ритмика</span><span>Гимнастика</span><span>Акробатика</span><span>Актёрское мастерство</span>
+          </p>
+        </div>
+        <button class="playbill__pause" type="button" aria-pressed="false" aria-label="Остановить бегущую строку">
+          <span aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <!-- Занавес. pointer-events: none — никогда не перехватывает клики -->
+      <div class="curtain" id="curtain" aria-hidden="true">
+        <div class="curtain__half curtain__half--l"></div>
+        <div class="curtain__half curtain__half--r"></div>
+        <div class="curtain__valance"></div>
+      </div>
+    </section>
+
+    <!-- АКТ II -->
+    <section class="act act--paper" id="groups" aria-labelledby="groups-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">II</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт II <span>Группы по возрасту</span></p>
+            <h2 id="groups-h" class="shine">Подберём группу</h2>
+            <p class="act__sub">Передвиньте ленту на возраст ребёнка: покажем группу, дни, время и тренера.</p>
+          </div>
+        </header>
+
+        <div class="picker js-only">
+          <div class="picker__dial">
+            <label class="picker__label" for="age">Возраст ребёнка</label>
+            <output class="picker__value" for="age" id="age-out" aria-hidden="true"><b>7</b> <span>лет</span></output>
+            <div class="picker__rail">
+              <input id="age" type="range" min="3" max="16" step="1" value="7" aria-valuetext="7 лет">
+              <ol class="picker__ticks" aria-hidden="true">
+                <li>3</li><li>4</li><li>5</li><li>6</li><li>7</li><li>8</li><li>9</li><li>10</li><li>11</li><li>12</li><li>13</li><li>14</li><li>15</li><li>16</li>
+              </ol>
+            </div>
+            <p class="picker__adult">Ищете занятия для себя? <a class="link" href="#adults">Утренние тренировки для взрослых</a></p>
+          </div>
+          <div class="picker__result" id="age-result" aria-live="polite"></div>
+        </div>
+        <noscript><p class="act__sub">Подборщик работает с включённым JavaScript. Все группы — в таблице расписания ниже.</p></noscript>
+
+        <aside class="kit" aria-labelledby="kit-h">
+          <h3 id="kit-h" class="kit__title">Что взять с собой</h3>
+          <p class="kit__intro">На открытые пробные тренировки в сентябре студия просила взять:</p>
+          <ul class="kit__list" id="kit">
+            <li><label><input type="checkbox" value="tee"><span>Белая футболка</span></label></li>
+            <li><label><input type="checkbox" value="leggings"><span>Чёрные лосины</span></label></li>
+            <li><label><input type="checkbox" value="socks"><span>Чистые носки</span></label></li>
+            <li><label><input type="checkbox" value="shoes"><span>Чешки</span></label></li>
+            <li><label><input type="checkbox" value="jacket"><span>Спортивная кофта, если ребёнок будет мёрзнуть</span></label></li>
+          </ul>
+          <p class="kit__note">Форму для вашей группы уточните при записи.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- АКТ III -->
+    <section class="act act--lilac" id="schedule" aria-labelledby="schedule-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">III</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт III <span>Расписание</span></p>
+            <h2 id="schedule-h" class="shine">Репертуар недели</h2>
+            <p class="act__sub">Все пять групп на одной афише. Нажмите на занятие, чтобы увидеть подробности, а кнопкой «+» добавьте группу в свой план.</p>
+          </div>
+        </header>
+
+        <div class="poster js-only">
+          <div class="filters" id="filters">
+            <div class="filters__row" role="group" aria-labelledby="flt-age">
+              <span class="filters__name" id="flt-age">Возраст</span>
+              <div class="filters__chips" data-filter="group"></div>
+            </div>
+            <div class="filters__row" role="group" aria-labelledby="flt-teacher">
+              <span class="filters__name" id="flt-teacher">Тренер</span>
+              <div class="filters__chips" data-filter="teacher"></div>
+            </div>
+          </div>
+
+          <p class="poster__notice" id="day-notice" hidden></p>
+
+          <div class="days" id="days" role="group" aria-label="День недели"></div>
+          <div class="sgrid" id="sgrid"></div>
+          <div class="daylist" id="daylist" aria-live="polite"></div>
+
+          <p class="poster__source" id="schedule-source"></p>
+        </div>
+
+        <noscript>
+          <!--NOSCRIPT:START-->
+          <table class="plain-table">
+            <caption>Расписание по данным студии на сезон (пост от 14 августа). Уточняйте у администратора. Адрес занятия уточните при записи: Университетская, 2/1 или Чапаева, 19.</caption>
+            <thead><tr><th scope="col">Группа</th><th scope="col">Дни и время</th><th scope="col">Тренер</th></tr></thead>
+            <tbody>
+            <tr><td>Дети 5–6 лет</td><td>Вт, Ср, Чт 18:00–19:00</td><td>Альпидовская Ульяна Борисовна</td></tr>
+            <tr><td>Дети 7–8 лет</td><td>Вт, Ср, Чт 16:30–18:00</td><td>Альпидовская Татьяна Николаевна</td></tr>
+            <tr><td>Дети 9–13 лет</td><td>Вт, Ср, Чт 15:00–16:30</td><td>Альпидовская Татьяна Николаевна</td></tr>
+            <tr><td>Дети 14–16 лет</td><td>Пн, Вт, Чт 19:00–20:00</td><td>Огородникова Юлия Валерьевна</td></tr>
+            <tr><td>Смешанная группа</td><td>Пн 17:00–18:00; Пт 17:30–18:30</td><td>Самойлова Карина Алексеевна</td></tr>
+            </tbody>
+          </table>
+          <!--NOSCRIPT:END-->
+        </noscript>
+
+        <div class="planbar" id="planbar" hidden>
+          <p class="planbar__text"><span class="planbar__label">Мой план</span> <span id="plan-summary"></span></p>
+          <p class="planbar__count">Занятий в неделю: <b id="plan-count">0</b></p>
+          <button class="btn btn--sm" type="button" id="plan-send"><span>Отправить заявку студии</span></button>
+        </div>
+      </div>
+
+      <dialog class="loge-dialog" id="loge" aria-labelledby="loge-title">
+        <div class="loge-dialog__arch">
+          <button class="loge-dialog__close" type="button" data-close aria-label="Закрыть"><span aria-hidden="true">×</span></button>
+          <div id="loge-body"></div>
+        </div>
+      </dialog>
+
+      <dialog class="loge-dialog loge-dialog--plan" id="plan-dialog" aria-labelledby="plan-title">
+        <div class="loge-dialog__arch">
+          <button class="loge-dialog__close" type="button" data-close aria-label="Закрыть"><span aria-hidden="true">×</span></button>
+          <h3 class="loge-dialog__title" id="plan-title">Заявка студии</h3>
+          <p class="loge-dialog__hint">Студия просит указать имя ребёнка и возраст. Текст скопируется, останется вставить его в сообщение студии во ВКонтакте.</p>
+          <div class="plan-form">
+            <label class="field"><span class="field__label">Имя ребёнка</span><input class="field__input" id="plan-name" type="text" autocomplete="off" maxlength="40"></label>
+            <label class="field"><span class="field__label">Возраст</span><input class="field__input" id="plan-age" type="number" inputmode="numeric" min="3" max="16"></label>
+          </div>
+          <label class="field"><span class="field__label">Текст сообщения</span><textarea class="field__input field__input--area" id="plan-text" rows="6"></textarea></label>
+          <div class="loge-dialog__actions">
+            <a class="btn" id="plan-vk" href="https://vk.me/potancuem21" target="_blank" rel="noopener"><span>Скопировать и открыть ВКонтакте</span></a>
+            <button class="btn btn--light" type="button" id="plan-copy"><span>Только скопировать</span></button>
+          </div>
+          <p class="loge-dialog__status" id="plan-status" role="status"></p>
+        </div>
+      </dialog>
+    </section>
+
+    <!-- АКТ IV -->
+    <section class="act act--paper" id="team" aria-labelledby="team-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">IV</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт IV <span>Руководители и тренеры</span></p>
+            <h2 id="team-h" class="shine">Действующие лица</h2>
+          </div>
+        </header>
+
+        <figure class="mission">
+          <blockquote><p>«Привить ребёнку чувство вкуса, научить его быть сильным не только в&nbsp;спорте или искусстве, но и по жизни»</p></blockquote>
+          <figcaption>Ульяна Борисовна Альпидовская о миссии студии</figcaption>
+        </figure>
+
+        <ul class="cast cast--leads">
+          <li>
+            <article class="persona" data-flip>
+              <div class="persona__inner">
+                <div class="persona__face persona__face--front">
+                  <div class="persona__arch" aria-hidden="true"><span class="persona__mono">ТН</span></div>
+                  <img class="persona__photo" data-photo="tatyana" alt="" hidden>
+                  <h3 class="persona__name">Альпидовская Татьяна Николаевна</h3>
+                  <p class="persona__role">Руководитель студии, Народная артистка Чувашской Республики</p>
+                </div>
+                <div class="persona__face persona__face--back">
+                  <p class="persona__back-name">Татьяна Николаевна</p>
+                  <ul class="persona__facts">
+                    <li>Окончила училище имени А.&nbsp;Я.&nbsp;Вагановой</li>
+                    <li>Лауреат национальной премии «Узорчатый занавес» и лауреат премии конкурса СТД</li>
+                    <li>Высшее педагогическое образование (МарГУ)</li>
+                    <li>В расписании сезона ведёт группы 7–8 и 9–13 лет</li>
+                  </ul>
+                </div>
+              </div>
+              <button class="persona__flip text-btn" type="button" aria-expanded="false">Подробнее о Татьяне Николаевне</button>
+            </article>
+          </li>
+          <li>
+            <article class="persona" data-flip>
+              <div class="persona__inner">
+                <div class="persona__face persona__face--front">
+                  <div class="persona__arch" aria-hidden="true"><span class="persona__mono">УБ</span></div>
+                  <img class="persona__photo" data-photo="ulyana" alt="" hidden>
+                  <h3 class="persona__name">Альпидовская Ульяна Борисовна</h3>
+                  <p class="persona__role">Руководитель студии, ведущая балерина Чувашского театра оперы и балета</p>
+                </div>
+                <div class="persona__face persona__face--back">
+                  <p class="persona__back-name">Ульяна Борисовна</p>
+                  <ul class="persona__facts">
+                    <li>Окончила Чебоксарское музыкальное училище имени Ф.&nbsp;П.&nbsp;Павлова</li>
+                    <li>Лауреат международных конкурсов, член Союза театральных деятелей</li>
+                    <li>«Балерина со стажем работы 13 лет в театре и 12 лет работы в индустрии спорта и искусства»</li>
+                    <li>В расписании сезона ведёт группу 5–6 лет и утренние тренировки для взрослых</li>
+                  </ul>
+                </div>
+              </div>
+              <button class="persona__flip text-btn" type="button" aria-expanded="false">Подробнее об Ульяне Борисовне</button>
+            </article>
+          </li>
+        </ul>
+
+        <ul class="cast cast--crew">
+          <li>
+            <article class="persona persona--crew" data-flip>
+              <div class="persona__inner">
+                <div class="persona__face persona__face--front">
+                  <div class="persona__arch" aria-hidden="true"><span class="persona__mono">ЮВ</span></div>
+                  <img class="persona__photo" data-photo="yulia" alt="" hidden>
+                  <h3 class="persona__name">Огородникова Юлия Валерьевна</h3>
+                  <p class="persona__role">Тренер</p>
+                </div>
+                <div class="persona__face persona__face--back">
+                  <p class="persona__back-name">Юлия Валерьевна</p>
+                  <ul class="persona__facts">
+                    <li>Ведёт группу 14–16 лет: Пн, Вт, Чт 19:00–20:00</li>
+                  </ul>
+                </div>
+              </div>
+              <button class="persona__flip text-btn" type="button" aria-expanded="false">Группа Юлии Валерьевны</button>
+            </article>
+          </li>
+          <li>
+            <article class="persona persona--crew" data-flip>
+              <div class="persona__inner">
+                <div class="persona__face persona__face--front">
+                  <div class="persona__arch" aria-hidden="true"><span class="persona__mono">КА</span></div>
+                  <img class="persona__photo" data-photo="karina" alt="" hidden>
+                  <h3 class="persona__name">Самойлова Карина Алексеевна</h3>
+                  <p class="persona__role">Тренер</p>
+                </div>
+                <div class="persona__face persona__face--back">
+                  <p class="persona__back-name">Карина Алексеевна</p>
+                  <ul class="persona__facts">
+                    <li>Ведёт смешанную группу: Пн 17:00–18:00, Пт 17:30–18:30</li>
+                  </ul>
+                </div>
+              </div>
+              <button class="persona__flip text-btn" type="button" aria-expanded="false">Группа Карины Алексеевны</button>
+            </article>
+          </li>
+          <li>
+            <article class="persona persona--crew">
+              <div class="persona__inner">
+                <div class="persona__face persona__face--front">
+                  <div class="persona__arch" aria-hidden="true"><span class="persona__mono">Е</span></div>
+                  <img class="persona__photo" data-photo="elena" alt="" hidden>
+                  <h3 class="persona__name">Прохорова Елена</h3>
+                  <p class="persona__role">Тренер</p>
+                </div>
+              </div>
+            </article>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- АКТ V -->
+    <section class="act act--blush" id="method" aria-labelledby="method-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">V</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт V <span>Как учат детей</span></p>
+            <h2 id="method-h" class="shine">Методика и школа</h2>
+            <p class="act__sub">«Обучение проходит по известной во всём мире методике А.&nbsp;Я.&nbsp;Вагановой». Студия называет себя одной из уникальных студий балета и растяжки в Чебоксарах, созданной профессиональными людьми.</p>
+          </div>
+        </header>
+
+        <div class="method-ribbon" data-reveal aria-hidden="true">
+          <span>дисциплина</span><span>растяжка</span><span>сцена</span>
+        </div>
+
+        <ol class="method">
+          <li class="method__col">
+            <span class="method__num" aria-hidden="true">I</span>
+            <h3>Дисциплина</h3>
+            <p class="method__quote">«Первое, с чего начинаем с малышами, — дисциплина, которая в дальнейшем поможет в учёбе в школе».</p>
+            <p>Для студии дисциплина — это навык доводить всё до конца, управление вниманием и концентрация.</p>
+          </li>
+          <li class="method__col">
+            <span class="method__num" aria-hidden="true">II</span>
+            <h3>Физические данные</h3>
+            <p class="method__quote">Затем развиваем физические данные: растяжку.</p>
+            <p>Кроме танца, дети занимаются гимнастикой, ритмикой и акробатикой.</p>
+          </li>
+          <li class="method__col">
+            <span class="method__num" aria-hidden="true">III</span>
+            <h3>Сцена</h3>
+            <p class="method__quote">«Самое главное в танце — пластика, сила и ум».</p>
+            <p>Дети занимаются и актёрским мастерством, выступают на конкурсах, а в октябре 2025 года участвовали в спектакле «Спящая красавица» в Чувашском театре оперы и балета.</p>
+          </li>
+        </ol>
+
+        <div class="duo">
+          <article class="playcard">
+            <p class="playcard__kicker">Направление для детей</p>
+            <h3 class="playcard__title">Современная хореография</h3>
+            <p class="playcard__motto script">Танцуй в ритме города!</p>
+            <p>Трендовые стили от эстрадного танца до Contemporary. На занятиях развивают харизму, координацию и музыкальность, разучивают акробатические элементы.</p>
+            <a class="btn btn--ink" href="#signup" data-trial="contemporary"><span>Записаться на пробный урок</span></a>
+          </article>
+          <article class="playcard">
+            <p class="playcard__kicker">Студия объявляла набор</p>
+            <h3 class="playcard__title">Мальчики в балет</h3>
+            <ul class="playcard__quotes">
+              <li>«Артист балета — это про силу, выносливость, стержень и мужскую красоту»</li>
+              <li>«Балет учит быть самостоятельным, ответственным и трудолюбивым»</li>
+            </ul>
+            <a class="btn btn--light" href="https://vk.me/potancuem21" target="_blank" rel="noopener"><span>Спросить про набор</span></a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- АКТ VI -->
+    <section class="act act--velvet on-dark" id="adults" aria-labelledby="adults-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">VI</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт VI <span>Для взрослых</span></p>
+            <h2 id="adults-h" class="shine">Взрослым</h2>
+            <p class="act__sub">«Занятия подойдут для взрослых и детей, спортсменов и любителей».</p>
+          </div>
+        </header>
+
+        <div class="adults">
+          <div class="morning">
+            <h3 class="morning__title">Утренняя тренировка с балериной</h3>
+            <p class="morning__when"><span class="script">каждое утро</span> <b>в 10:00</b></p>
+            <p class="morning__lead">Растяжка с подкачкой. Ведёт Ульяна Борисовна Альпидовская, ведущая балерина Чувашского театра оперы и балета.</p>
+            <ul class="morning__quotes">
+              <li>«Уровень подготовки не нужен! Главное желание»</li>
+              <li>«Самое лучшее время начать свой день с пробуждения»</li>
+              <li>«Занятия для души и для себя любимой»</li>
+            </ul>
+            <dl class="pricelist">
+              <div><dt>Месяц</dt><dd>5&nbsp;200&nbsp;₽</dd></div>
+              <div><dt>Разовое занятие</dt><dd>600&nbsp;₽</dd></div>
+              <div><dt>Персональная тренировка</dt><dd>1&nbsp;500&nbsp;₽</dd></div>
+            </dl>
+            <p class="pricelist__note">Цены из поста студии об утренних тренировках. Актуальную стоимость уточните у администратора.</p>
+            <div class="morning__cta">
+              <a class="btn" href="#signup" data-trial="morning"><span>Записаться на утреннюю тренировку</span></a>
+              <a class="btn btn--ghost" href="tel:+79053422966"><span>Позвонить: +7 905 342-29-66</span></a>
+            </div>
+          </div>
+
+          <div class="flow">
+            <h3 class="flow__title">Как проходит занятие</h3>
+            <ol class="timeline" id="timeline">
+              <li>Разогрев</li>
+              <li>Упражнения у станка</li>
+              <li>Подкачка: руки, спина, ягодицы, ноги</li>
+              <li>Растяжка</li>
+              <li>Заминка</li>
+              <li>Релакс-тайм</li>
+              <li>Утренний чай</li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="programs">
+          <article class="programme">
+            <h3 class="programme__title">Балет для взрослых</h3>
+            <p class="programme__lead">Комплексная программа из трёх частей:</p>
+            <div class="ratio" role="img" aria-label="Структура занятия: техника балета 30 процентов, силовая часть 40 процентов, растяжка 30 процентов">
+              <span style="--w: 30" class="ratio__a"></span><span style="--w: 40" class="ratio__b"></span><span style="--w: 30" class="ratio__c"></span>
+            </div>
+            <dl class="ratio__legend">
+              <div><dt><i class="ratio__a"></i>Ballet Technique, 30%</dt><dd>станок, осанка, спина, координация</dd></div>
+              <div><dt><i class="ratio__b"></i>Strength Training, 40%</dt><dd>пресс, ягодицы, бёдра, руки</dd></div>
+              <div><dt><i class="ratio__c"></i>Stretching, 30%</dt><dd>заминка, глубокая растяжка</dd></div>
+            </dl>
+            <p class="programme__price">4&nbsp;000–5&nbsp;200&nbsp;₽</p>
+          </article>
+          <article class="programme">
+            <h3 class="programme__title">Фитнес</h3>
+            <p class="programme__lead">Программа Sculpt &amp; Tone: работа с целевыми зонами (пресс, ягодицы, бёдра, руки) по методике изоляции и контроля.</p>
+            <p class="programme__price">4&nbsp;000–5&nbsp;200&nbsp;₽</p>
+          </article>
+        </div>
+        <p class="programs__note"><span class="script">Места в группах ограничены.</span> Программы и цены — по карточкам услуг студии во ВКонтакте; расписание уточните у администратора.</p>
+      </div>
+    </section>
+
+    <!-- АКТ VII -->
+    <section class="act act--paper" id="stage" aria-labelledby="stage-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">VII</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт VII <span>Конкурсы и спектакли</span></p>
+            <h2 id="stage-h" class="shine">Сцена и награды</h2>
+            <p class="act__sub">Номера студии на конкурсах этой осени и сцена театра оперы и балета.</p>
+          </div>
+        </header>
+      </div>
+
+      <div class="bills">
+        <div class="bills__nav wrap" aria-hidden="true">
+          <button class="bills__arrow" type="button" data-dir="-1" tabindex="-1"><span>‹</span></button>
+          <button class="bills__arrow" type="button" data-dir="1" tabindex="-1"><span>›</span></button>
+        </div>
+        <ul class="bills__list" id="bills" tabindex="0" aria-label="Афиши конкурсов и спектаклей, листаются по горизонтали">
+          <li>
+            <article class="bill bill--dark">
+              <p class="bill__when">2026</p>
+              <h3 class="bill__name">infinity stars</h3>
+              <ul class="bill__awards">
+                <li><b>Гран-при</b>соло «Дыхание Розы»</li>
+                <li><b>Лауреат I степени</b>номер «Проказники», средняя группа 7–8&nbsp;лет</li>
+                <li><b>Лауреат I степени</b>дуэт «Мистер и Миссис белки»</li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article class="bill bill--dark">
+              <p class="bill__when">1 ноября 2026</p>
+              <h3 class="bill__name">Крылатые качели</h3>
+              <ul class="bill__awards">
+                <li><b>1 место</b>соло «Дыхание Розы»</li>
+                <li><b>1 место</b>дуэт «Мистер и Миссис белки»</li>
+                <li><b>2 место</b>соло «Прособиравшийся»</li>
+                <li><b>2 место</b>группа «Проказники», 7–8&nbsp;лет</li>
+              </ul>
+            </article>
+          </li>
+          <li class="bills__sep" aria-hidden="true"><span>Ранее</span></li>
+          <li>
+            <article class="bill">
+              <p class="bill__when">2 ноября 2025</p>
+              <h3 class="bill__name">Белые крылья</h3>
+              <ul class="bill__awards">
+                <li><b>Лауреат I степени</b>номер «Борьба за наши души»</li>
+                <li><b>Лауреат I степени</b>номер «Кошки»</li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article class="bill">
+              <p class="bill__when">Ноябрь 2025</p>
+              <h3 class="bill__name">Река времени</h3>
+              <ul class="bill__awards">
+                <li><b>Лауреат II степени</b></li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article class="bill">
+              <p class="bill__when">Ноябрь 2025</p>
+              <h3 class="bill__name">Галактика успеха</h3>
+              <ul class="bill__awards">
+                <li><b>Участие</b>в конкурсе</li>
+              </ul>
+            </article>
+          </li>
+          <li>
+            <article class="bill bill--theatre">
+              <p class="bill__when">Октябрь 2025</p>
+              <h3 class="bill__name">Спящая красавица</h3>
+              <p class="bill__text">Воспитанники студии участвовали в спектакле Чувашского театра оперы и балета. Для детей это был новый опыт.</p>
+            </article>
+          </li>
+        </ul>
+      </div>
+
+      <div class="wrap">
+        <p class="bills__note">В 2025 году студия репетировала три балетные вариации: из «Павильона Армиды», из «Спящей красавицы» (принцесса Флорина) и вариацию с колокольчиками. Награды — по постам студии ВКонтакте.</p>
+      </div>
+    </section>
+
+    <!-- АКТ VIII -->
+    <section class="act act--lilac" id="events" aria-labelledby="events-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">VIII</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт VIII <span>Антракт</span></p>
+            <h2 id="events-h" class="shine">Мастер-классы и события</h2>
+            <p class="act__sub">Студия проводит мастер-классы для детей и взрослых. Записаться можно личным сообщением или по телефону.</p>
+          </div>
+        </header>
+
+        <div class="events__upcoming" id="events-upcoming"></div>
+        <div class="events__empty" id="events-empty">
+          <p class="events__empty-title">Следите за анонсами во ВКонтакте</p>
+          <p>Новые мастер-классы студия объявляет в своём сообществе.</p>
+          <a class="btn btn--ink" href="https://vk.com/potancuem21" target="_blank" rel="noopener"><span>Подписаться на сообщество</span></a>
+        </div>
+
+        <div class="events__past" id="events-past-box" hidden>
+          <h3 class="events__past-title">Прошедшие</h3>
+          <ul class="events__list" id="events-past"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- АКТ IX -->
+    <section class="act act--paper" id="signup" aria-labelledby="signup-h">
+      <div class="wrap">
+        <header class="act__head">
+          <span class="act__num" aria-hidden="true">IX</span>
+          <div class="act__titles">
+            <p class="act-mark">Акт IX <span>Заявка и контакты</span></p>
+            <h2 id="signup-h" class="shine">Запись и адреса</h2>
+            <p class="act__sub">Студия просит: «Оставь заявку на пробное занятие, написав имя ребёнка и возраст». Здесь это займёт минуту.</p>
+          </div>
+        </header>
+
+        <div class="signup">
+          <form class="form" id="trial-form" novalidate aria-labelledby="form-title">
+            <div class="form__sheet" id="form-sheet">
+              <h3 class="form__title" id="form-title">Заявка на пробное</h3>
+
+              <label class="field">
+                <span class="field__label" id="f-name-label">Имя ребёнка</span>
+                <input class="field__input" id="f-name" name="name" type="text" autocomplete="off" maxlength="40" required aria-describedby="f-name-err">
+                <span class="field__error" id="f-name-err"></span>
+              </label>
+
+              <div class="form__row">
+                <label class="field">
+                  <span class="field__label">Возраст</span>
+                  <select class="field__input" id="f-age" name="age" required aria-describedby="f-age-err">
+                    <option value="">Выберите</option>
+                    <option value="3">3 года</option><option value="4">4 года</option><option value="5">5 лет</option>
+                    <option value="6">6 лет</option><option value="7">7 лет</option><option value="8">8 лет</option>
+                    <option value="9">9 лет</option><option value="10">10 лет</option><option value="11">11 лет</option>
+                    <option value="12">12 лет</option><option value="13">13 лет</option><option value="14">14 лет</option>
+                    <option value="15">15 лет</option><option value="16">16 лет</option>
+                    <option value="adult">Взрослый</option>
+                  </select>
+                  <span class="field__error" id="f-age-err"></span>
+                </label>
+                <label class="field">
+                  <span class="field__label">Группа</span>
+                  <select class="field__input" id="f-group" name="group">
+                    <option value="help">Подобрать с администратором</option>
+                    <option value="kids-5-6">Дети 5–6 лет</option>
+                    <option value="kids-7-8">Дети 7–8 лет</option>
+                    <option value="kids-9-13">Дети 9–13 лет</option>
+                    <option value="kids-14-16">Дети 14–16 лет</option>
+                    <option value="mixed">Смешанная группа</option>
+                    <option value="contemporary">Современная хореография (дети)</option>
+                    <option value="morning">Утренняя тренировка (взрослые)</option>
+                  </select>
+                  <span class="field__error"></span>
+                </label>
+              </div>
+
+              <label class="field">
+                <span class="field__label">Телефон родителя</span>
+                <input class="field__input" id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+7 (___) ___-__-__" required aria-describedby="f-phone-err">
+                <span class="field__error" id="f-phone-err"></span>
+              </label>
+
+              <label class="consent">
+                <input type="checkbox" id="f-consent" name="consent" required aria-describedby="f-consent-err">
+                <span>Согласен(на) на обработку персональных данных для записи на пробное занятие</span>
+              </label>
+              <span class="field__error" id="f-consent-err"></span>
+
+              <button class="btn form__submit" type="submit"><span>Отправить заявку</span></button>
+              <p class="form__demo">Демо-форма: данные никуда не отправляются. Настоящую заявку можно оставить в <a class="link" href="https://t.me/potancuem_dance_bot?start=trial" target="_blank" rel="noopener">Telegram-боте студии</a>.</p>
+            </div>
+
+            <div class="slip" id="form-done" hidden tabindex="-1">
+              <p class="slip__kicker">Программка заявки</p>
+              <p class="slip__no" id="slip-no"></p>
+              <dl class="slip__facts" id="slip-facts"></dl>
+              <p class="slip__demo">Демо: в рабочей версии заявка приходит вам во ВКонтакте или Telegram.</p>
+              <a class="btn btn--ink btn--sm slip__tg" href="https://t.me/potancuem_dance_bot?start=trial" target="_blank" rel="noopener"><span>Записаться через Telegram-бота</span></a>
+              <button class="text-btn" type="button" id="form-again">Заполнить ещё одну заявку</button>
+            </div>
+
+            <div class="form__curtain" aria-hidden="true"><i></i><i></i></div>
+          </form>
+
+          <div class="venues" id="contacts">
+            <article class="venue">
+              <p class="venue__kicker">Адрес</p>
+              <h3 class="venue__name">Университетская, 2/1</h3>
+              <p class="venue__how">Вход со двора, 2&nbsp;подъезд. Остановка «Лебедева».</p>
+              <div class="venue__actions">
+                <a class="btn btn--ink btn--sm" href="https://yandex.ru/maps/?text=%D0%A7%D0%B5%D0%B1%D0%BE%D0%BA%D1%81%D0%B0%D1%80%D1%8B%2C%20%D0%A3%D0%BD%D0%B8%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%82%D0%B5%D1%82%D1%81%D0%BA%D0%B0%D1%8F%20%D1%83%D0%BB%D0%B8%D1%86%D0%B0%2C%202%2F1" target="_blank" rel="noopener"><span>Маршрут</span></a>
+                <a class="text-btn" href="tel:+79053422966">+7 905 342-29-66</a>
+              </div>
+            </article>
+            <article class="venue">
+              <p class="venue__kicker">Адрес</p>
+              <h3 class="venue__name">Чапаева, 19</h3>
+              <p class="venue__how">Ледовый дворец «Арена»: центральный вход, 2&nbsp;этаж, зал&nbsp;201.</p>
+              <div class="venue__actions">
+                <a class="btn btn--ink btn--sm" href="https://yandex.ru/maps/?text=%D0%A7%D0%B5%D0%B1%D0%BE%D0%BA%D1%81%D0%B0%D1%80%D1%8B%2C%20%D1%83%D0%BB%D0%B8%D1%86%D0%B0%20%D0%A7%D0%B0%D0%BF%D0%B0%D0%B5%D0%B2%D0%B0%2C%2019" target="_blank" rel="noopener"><span>Маршрут</span></a>
+                <a class="text-btn" href="tel:+79960450223">+7 996 045-02-23</a>
+              </div>
+            </article>
+            <p class="venues__note">Какая группа занимается по какому адресу, уточните при записи.</p>
+            <div class="reach">
+              <a class="btn" href="tel:+79053422966"><span>Позвонить</span></a>
+              <a class="btn btn--ink" href="https://t.me/potancuem_dance_bot?start=trial" target="_blank" rel="noopener"><span>Записаться через Telegram</span></a>
+              <a class="btn btn--light" href="https://vk.me/potancuem21" target="_blank" rel="noopener"><span>Написать во ВКонтакте</span></a>
+              <a class="link reach__group" href="https://vk.com/potancuem21" target="_blank" rel="noopener">Сообщество студии во ВКонтакте</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+  </main>
+
+  <footer class="finale on-dark" id="finale">
+    <div class="finale__drape finale__drape--l" aria-hidden="true"></div>
+    <div class="finale__drape finale__drape--r" aria-hidden="true"></div>
+    <div class="finale__valance" aria-hidden="true"></div>
+    <div class="wrap finale__grid">
+      <div class="finale__brand">
+        <p class="finale__mark">Потанцуем!</p>
+        <p class="finale__sub">студия движения, Чебоксары</p>
+        <p class="finale__quote">«Движение — это жизнь!»</p>
+      </div>
+      <div class="finale__col">
+        <p class="finale__h">Адреса</p>
+        <p>Университетская, 2/1<br><span>вход со двора, 2 подъезд</span></p>
+        <p>Чапаева, 19<br><span>Ледовый дворец «Арена», 2 этаж, зал 201</span></p>
+      </div>
+      <div class="finale__col">
+        <p class="finale__h">Связаться</p>
+        <p><a href="tel:+79053422966">+7 905 342-29-66</a></p>
+        <p><a href="tel:+79960450223">+7 996 045-02-23</a></p>
+        <p><a href="https://vk.com/potancuem21" target="_blank" rel="noopener">vk.com/potancuem21</a></p>
+        <p><a href="https://t.me/potancuem_dance_bot" target="_blank" rel="noopener">Telegram-бот @potancuem_dance_bot</a></p>
+      </div>
+    </div>
+    <p class="finale__demo demo-only">Демо-версия сайта</p>
+  </footer>
+
+  <script src="./js/schedule-data.js" defer></script>
+  <script src="./js/main.js" defer></script>
+</body>
+</html>

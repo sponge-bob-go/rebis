@@ -1,0 +1,42 @@
+/* =========================================================
+   Все работы: названия строками и превью сайта
+   ========================================================= */
+.nm{position:relative;background:var(--paper);padding:18vh 0 26vh;overflow:hidden}
+.nm-head{display:flex;align-items:baseline;justify-content:space-between;gap:24px;padding:0 var(--pad);margin-bottom:14vh}
+.nm-h{margin:0;font-family:'Bodoni Moda',serif;font-weight:400;font-size:clamp(54px,8vw,132px);line-height:.9;letter-spacing:-.015em}
+.nm-k{margin:0;font-size:15px;opacity:.6;max-width:26em;text-align:right}
+.nm-list{list-style:none;margin:0;padding:0 var(--pad)}
+.nm-row{border-top:1px solid rgba(22,22,22,.12)}
+.nm-row:last-child{border-bottom:1px solid rgba(22,22,22,.12)}
+.nm-b{display:block;width:100%;padding:14px 0 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.nm-top{display:grid;grid-template-columns:5em 1fr auto;align-items:baseline;font-size:13px;color:rgba(22,22,22,.42);transition:color .35s}
+.nm-go{display:none}
+.nm-row.on .nm-top{color:var(--ink)}
+.nm-line{display:block;white-space:nowrap;margin-top:-.04em}
+
+/* название: в покое светло-серое, активное — чёрное. Смена за доли секунды */
+.nm-t{display:inline-block;font-family:'C-Onest','Golos Text',sans-serif;font-weight:800;font-size:clamp(64px,10.4vw,190px);line-height:.98;letter-spacing:-.05em;padding:0 .04em .04em 0;
+  color:#DADAD6;will-change:transform;transition:color .35s ease}
+.nm-row.on .nm-t{color:var(--ink)}
+.nm-b:focus-visible{outline:2px solid var(--ink);outline-offset:4px}
+
+/* превью сайта */
+.nm-pv{position:fixed;left:0;top:0;z-index:20;width:clamp(260px,30vw,520px);pointer-events:none;opacity:0;transform-origin:50% 60%;will-change:transform,opacity}
+.nm-pv-in{position:relative;aspect-ratio:16/10;border-radius:10px;overflow:hidden;background:#E4E4E1;
+  box-shadow:0 2px 4px rgba(0,0,0,.06),0 24px 60px -18px rgba(0,0,0,.38)}
+.nm-pv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;clip-path:inset(100% 0 0 0)}
+.nm-pv img.in{animation:nmWipe .7s cubic-bezier(.19,1,.22,1) forwards}
+@keyframes nmWipe{from{clip-path:inset(100% 0 0 0);transform:scale(1.12)}to{clip-path:inset(0 0 0 0);transform:scale(1)}}
+.nm-pv-l{margin:10px 0 0;font-size:12px;color:var(--ink);opacity:.7}
+
+@media (max-width:820px){
+  .nm{padding:14vh 0 20vh}
+  .nm-head{margin-bottom:10vh;flex-direction:column;align-items:flex-start}
+  .nm-k{text-align:left}
+  .nm-top{grid-template-columns:3em 1fr;font-size:12px}
+  .nm-go{display:none}
+  .nm-t{font-size:17vw}
+  .nm-pv{width:46vw}
+  .nm-pv-l{display:none}
+}
+.rm .nm-t{transform:none!important;color:var(--ink)}

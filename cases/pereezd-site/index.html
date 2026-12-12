@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Переезд Онлайн — грузоперевозки, вывоз мусора и демонтаж · Сосновый Бор</title>
+<meta name="description" content="Грузоперевозки, вывоз старой мебели и мусора, утилизация техники, демонтаж, вывоз металлолома, грузчики. Сосновый Бор. +7 (953) 155-44-49">
+<meta name="theme-color" content="#000000">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@300;400;500&family=Unbounded:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=2">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+
+<div class="cursor" id="cursor"><span id="cursorLabel"></span></div>
+
+<header class="header">
+  <a href="#top" class="header__brand" data-scroll-to><span class="header__tag">Грузоперевозки и вывоз</span><span class="header__logo">переезд</span></a>
+  <nav class="nav">
+    <a href="#top" data-scroll-to class="is-active">Главная</a>
+    <a href="#services" data-scroll-to>Услуги</a>
+    <a href="#about" data-scroll-to>О нас</a>
+    <a href="#approach" data-scroll-to>Как работаем</a>
+    <a href="#order" data-scroll-to>Заявка</a>
+  </nav>
+  <a href="tel:+79531554449" class="header__cta link-arrow"><span>Позвонить</span><i>↗</i></a>
+</header>
+
+<main id="top">
+
+  <!-- HERO -->
+  <section class="hero">
+    <h1 class="wordmark wordmark--hero" aria-label="Переезд Онлайн"><span class="wm" data-fit>переезд</span></h1>
+    <div class="hero__foot">
+      <p>Перевезём, вывезем,<br>разберём.</p>
+      <p>Сосновый Бор<br>и область.</p>
+      <a href="#reel" data-scroll-to class="hero__down" aria-label="Листать вниз">↓</a>
+    </div>
+  </section>
+
+  <!-- REEL (3D instead of video) -->
+  <section class="reel" id="reel">
+    <div class="reel__frame" id="reelFrame">
+      <canvas id="reelCanvas" aria-label="3D-модель грузовика Переезд Онлайн"></canvas>
+      <p class="reel__label">Онлайн</p>
+    </div>
+  </section>
+
+  <!-- STATEMENT -->
+  <section class="statement dark">
+    <p class="statement__big lines">Перевозим мебель и грузы, вывозим старые вещи и мусор, разбираем ванны, гаражи и дачные дома — всё одной командой. <a href="#services" data-scroll-to class="u">Все услуги</a>.</p>
+    <div class="row2 rule">
+      <p class="row2__l">Одним звонком.</p>
+      <div class="row2__r">
+        <p>Не нужно искать машину, грузчиков и тех, кто вывезет мусор, по отдельности. Мы приезжаем, делаем работу руками и оставляем после себя свободное место.</p>
+        <p>Работаем по Сосновому Бору и области.</p>
+        <a href="tel:+79531554449" class="link-arrow u"><span>+7 (953) 155-44-49</span><i>↗</i></a>
+      </div>
+    </div>
+
+    <!-- HIGHLIGHTS -->
+    <div class="hl-head" id="services"><span>Услуги</span><a href="#order" data-scroll-to class="link-arrow"><span>Заказать</span><i>↗</i></a></div>
+    <a href="#order" data-scroll-to class="case case--wide" data-cursor="Заказать">
+      <div class="case__bg bg--rust" data-speed="-12"><svg class="case__bgart" viewBox="0 0 200 200"><path d="M20 120V64h96v56M116 84h36l28 28v8h-64"/><circle cx="52" cy="132" r="14"/><circle cx="148" cy="132" r="14"/></svg></div>
+      <div class="case__card" data-speed="10"><p class="case__label">Услуга — Грузоперевозки</p><div class="case__inner case__inner--sand"><canvas id="boxCanvas" aria-hidden="true"></canvas></div></div>
+    </a>
+    <div class="cases2">
+      <a href="#order" data-scroll-to class="case" data-cursor="Заказать">
+        <div class="case__bg bg--orange" data-speed="-10"><svg class="case__bgart" viewBox="0 0 200 200"><path d="M50 62h100M80 62V46h40v16M60 62l8 104h64l8-104M88 84v60m24-60v60"/></svg></div>
+        <div class="case__card" data-speed="12"><p class="case__label">Услуга — Вывоз мусора и хлама</p><div class="case__inner case__inner--ink"><svg class="case__art" viewBox="0 0 200 200"><path d="M50 62h100M80 62V46h40v16M60 62l8 104h64l8-104M88 84v60m24-60v60"/></svg></div></div>
+      </a>
+      <a href="#order" data-scroll-to class="case" data-cursor="Заказать">
+        <div class="case__bg bg--steel" data-speed="-10"><svg class="case__bgart" viewBox="0 0 200 200"><path d="M124 30l46 46-26 26-46-46z"/><path d="M112 72 38 146l22 22 74-74"/></svg></div>
+        <div class="case__card" data-speed="12"><p class="case__label">Услуга — Демонтаж</p><div class="case__inner case__inner--light"><svg class="case__art" viewBox="0 0 200 200"><path d="M124 30l46 46-26 26-46-46z"/><path d="M112 72 38 146l22 22 74-74"/></svg></div></div>
+      </a>
+    </div>
+  </section>
+
+  <!-- LIST OF SERVICES -->
+  <section class="services light">
+    <ul class="slist">
+      <li><span class="slist__n">01</span><span class="slist__t">Грузоперевозки</span><span class="slist__d">Мебель, техника и любой груз — по городу и области.</span></li>
+      <li><span class="slist__n">02</span><span class="slist__t">Вывоз старой мебели и хлама</span><span class="slist__d">Квартирный и гаражный хлам, строительный и промышленный мусор.</span></li>
+      <li><span class="slist__n">03</span><span class="slist__t">Утилизация бытовой техники</span><span class="slist__d">Холодильники, стиральные машины, плиты.</span></li>
+      <li><span class="slist__n">04</span><span class="slist__t">Демонтаж</span><span class="slist__d">Ванны, мебель, гаражи, дачные постройки и дома.</span></li>
+      <li><span class="slist__n">05</span><span class="slist__t">Вывоз металлолома</span><span class="slist__d">Металлолом и металлоконструкции.</span></li>
+      <li><span class="slist__n">06</span><span class="slist__t">Сбор, вынос и вывоз мусора</span><span class="slist__d">После ремонта, уборки или переезда.</span></li>
+      <li><span class="slist__n">07</span><span class="slist__t">Разнорабочие и грузчики</span><span class="slist__d">Погрузка, переноска, подъём на этаж.</span></li>
+    </ul>
+  </section>
+
+  <!-- AT A GLANCE -->
+  <section class="glance light" id="about">
+    <div class="glance__head rule"><span>Коротко о нас.</span><a href="tel:+79531554449">+7 (953) 155-44-49</a></div>
+    <div class="carousel" id="carousel">
+      <div class="carousel__track" id="track">
+        <article class="gcard gcard--ink"><p><b data-count="7">0</b> видов работ<br><span>в одних руках.</span></p></article>
+        <article class="gcard gcard--orange"><div class="roll" aria-label="Что вывозим"><ul id="roll"><li>Мебель</li><li>Хлам</li><li>Технику</li><li>Мусор</li><li>Металлолом</li><li>Ванны</li><li>Гаражи</li><li>Сараи</li></ul></div><p class="gcard__foot">Вывезем всё лишнее.</p></article>
+        <article class="gcard gcard--grey"><p>Один звонок —<br><span>и вопрос решён.</span></p><a href="tel:+79531554449" class="link-arrow u gcard__foot"><span>Позвонить</span><i>↗</i></a></article>
+        <article class="gcard gcard--ink"><p>Сами грузим<br><span>и выносим.</span></p><p class="gcard__foot">Вам ничего не нужно таскать.</p></article>
+        <article class="gcard gcard--grey"><p>После нас<br><span>чисто.</span></p><p class="gcard__foot">Мусор не остаётся у подъезда.</p></article>
+        <article class="gcard gcard--ink"><p>Сосновый Бор<br><span>и область.</span></p><p class="gcard__foot" id="clock">Сосновый Бор — 00:00</p></article>
+      </div>
+    </div>
+  </section>
+
+  <!-- APPROACH -->
+  <section class="approach light" id="approach">
+    <h2 class="h2 lines">Как мы работаем.</h2>
+    <div class="row2 rule"><p class="row2__l">01 — Заявка.</p><div class="row2__r"><p>Позвоните, напишите в VK или оставьте заявку на сайте. Уточним, что нужно сделать и куда приехать.</p></div></div>
+    <div class="row2 rule"><p class="row2__l">02 — Оценка.</p><div class="row2__r"><p>Считаем объём работ, подбираем машину и бригаду. Стоимость вы знаете до начала.</p></div></div>
+    <div class="row2 rule"><p class="row2__l">03 — Работа.</p><div class="row2__r"><p>Разбираем, выносим, грузим и надёжно крепим всё в кузове. Аккуратно и без суеты.</p></div></div>
+    <div class="row2 rule"><p class="row2__l">04 — Доставка или вывоз.</p><div class="row2__r"><p>Привозим по адресу или вывозим и утилизируем. После нас — чисто.</p></div></div>
+  </section>
+
+  <!-- ORDER -->
+  <section class="order light" id="order">
+    <h2 class="h2 lines">Оставить заявку.</h2>
+    <div class="row2 rule">
+      <p class="row2__l">Перезвоним, уточним детали<br>и назовём стоимость.</p>
+      <!-- TODO: подключить отправку (Telegram-бот / почта / CRM). Сейчас форма только показывает успех. -->
+      <form class="form row2__r" id="orderForm" novalidate>
+        <div class="chips" role="radiogroup" aria-label="Что нужно">
+          <label><input type="radio" name="type" value="Перевозка" checked><span>Перевозка</span></label>
+          <label><input type="radio" name="type" value="Вывоз мусора"><span>Вывоз мусора</span></label>
+          <label><input type="radio" name="type" value="Демонтаж"><span>Демонтаж</span></label>
+          <label><input type="radio" name="type" value="Грузчики"><span>Грузчики</span></label>
+          <label><input type="radio" name="type" value="Металлолом"><span>Металлолом</span></label>
+          <label><input type="radio" name="type" value="Техника"><span>Техника</span></label>
+        </div>
+        <input class="inp" id="f-name" name="name" placeholder="Имя" autocomplete="name" required>
+        <input class="inp" id="f-phone" name="phone" type="tel" placeholder="Телефон" inputmode="tel" autocomplete="tel" required>
+        <input class="inp" id="f-addr" name="address" placeholder="Адрес и что нужно сделать" autocomplete="off">
+        <button type="submit" class="link-arrow submit"><span>Отправить</span><i>→</i></button>
+        <p class="form__ok" role="status">Спасибо! Заявка принята — скоро перезвоним.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- BIG CTA -->
+  <section class="bigcta light">
+    <div class="collage" aria-hidden="true">
+      <div class="collage__row" data-x="-18"><span>Грузоперевозки</span><span class="o">Вывоз мебели</span><span>Демонтаж</span><span class="d">Металлолом</span><span>Грузчики</span><span class="o">Вывоз мусора</span></div>
+      <div class="collage__row" data-x="14"><span class="d">Утилизация техники</span><span>Сосновый Бор</span><span class="o">Ванны</span><span>Гаражи</span><span class="d">Дачные постройки</span><span>Хлам</span></div>
+    </div>
+    <a href="tel:+79531554449" class="bigcta__link u" data-cursor="Звонок">Обсудить задачу</a>
+  </section>
+
+  <!-- FOOTER -->
+  <footer class="footer dark">
+    <div class="footer__top">
+      <div class="footer__lead">
+        <p class="footer__slogan">Позвоните.<br>Остальное — наша работа.</p>
+        <p class="footer__small">Телефон:<br><a href="tel:+79531554449">+7 (953) 155-44-49</a></p>
+      </div>
+      <div class="footer__cols">
+        <ul><li><a href="#top" data-scroll-to>Главная</a></li><li><a href="#services" data-scroll-to>Услуги</a></li><li><a href="#about" data-scroll-to>О нас</a></li><li><a href="#approach" data-scroll-to>Как работаем</a></li><li><a href="#order" data-scroll-to>Заявка</a></li></ul>
+        <ul><li><a href="https://vk.ru/pereezd_online" target="_blank" rel="noopener" class="link-arrow"><span>ВКонтакте</span><i>↗</i></a></li></ul>
+        <p class="footer__meta">Сосновый Бор —<br>Ленинградская обл.</p>
+        <p class="footer__meta">Переезд Онлайн<br>©2026</p>
+      </div>
+    </div>
+    <div class="wordmark wordmark--foot" aria-hidden="true"><span class="wm" data-fit>переезд</span></div>
+  </footer>
+</main>
+
+<script src="vendor/gsap/gsap.min.js"></script>
+<script src="vendor/gsap/ScrollTrigger.min.js"></script>
+<script src="vendor/lenis.min.js"></script>
+<script type="module" src="main.js?v=2"></script>
+</body>
+</html>

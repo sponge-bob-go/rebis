@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ebeae3" />
+    <meta
+      name="description"
+      content="Morpho Workspace — демонстрационный интерфейс исследовательского терминала."
+    />
+    <title>Morpho Studio</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="./assets/fonts/onest-cyrillic-wght-normal.woff2"
+      crossorigin
+    />
+    <script type="module" crossorigin src="./assets/studio-B3ER1muz.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/styles-BlhcLWix.js">
+    <link rel="modulepreload" crossorigin href="./assets/arrow-down-Bz0q3r76.js">
+    <link rel="modulepreload" crossorigin href="./assets/platform-DH5WigCm.js">
+    <link rel="modulepreload" crossorigin href="./assets/search-C18mu109.js">
+    <link rel="modulepreload" crossorigin href="./assets/workspace-CoKcVNaD.js">
+    <link rel="stylesheet" crossorigin href="./assets/styles-DYpzzEj-.css">
+    <link rel="stylesheet" crossorigin href="./assets/workspace-BBAE9PLq.css">
+    <link rel="stylesheet" crossorigin href="./assets/studio-CYqgmnTw.css">
+  </head>
+  <body class="workspace-body">
+    <script>
+      // Theme before paint: a saved choice, otherwise black for a dark system and beige otherwise.
+      (function () {
+        var theme = null;
+        try {
+          theme = localStorage.getItem('morpho-theme');
+        } catch (error) {}
+        if (theme !== 'beige' && theme !== 'white' && theme !== 'black')
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'beige';
+        document.body.dataset.theme = theme;
+      })();
+    </script>
+    <div id="workspace"></div>
+    <noscript
+      >Morpho Workspace — интерактивный демонстрационный интерфейс; включите JavaScript.</noscript
+    >
+  </body>
+</html>

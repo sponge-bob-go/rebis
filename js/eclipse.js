@@ -1,0 +1,363 @@
+/*
+  Rebis — свет затмения для раздела «Как мы работаем» (js/process.js).
+  Небо, Солнце, Луна, корона, хромосфера и протуберанцы, чётки Бейли, «бриллиантовое кольцо».
+
+  Корона и протуберанцы неподвижны относительно Солнца, поэтому их поле считается один раз
+  (при изменении размера) в текстуру; каждый кадр накладывает на неё небо, Луну и вспышки.
+  Без WebGL2 — упрощённая версия на canvas 2D с тем же интерфейсом.
+
+  REBIS_ECLIPSE.create(canvas) → { kind, resize(W, H, rs), draw(state) } или null.
+  state: sun [x, y], moon [x, y] (css px), rs — радиус Солнца, km — радиус Луны в радиусах Солнца,
+         night, light, corona, glare, flash (0…1), fpos [x, y], beads Float32Array(32), planet [x, y, a], time.
+*/
+(() => {
+  'use strict';
+  const EXT = 4.6;                       // поле короны: ±EXT радиусов Солнца
+  const PAPER = [244, 244, 242], N_TOP = [7, 10, 18], N_BOT = [20, 24, 38];
+  const DPR_MAX = 1.75;
+
+  // Край Луны неровный: долины пропускают последние лучи — это и есть чётки Бейли.
+  // Та же формула стоит в шейдере (valley) — держите их одинаковыми.
+  function valley(phi) {
+    const v = 0.55 * Math.sin(phi * 23 + 1.7) + 0.3 * Math.sin(phi * 41 + 0.4) + 0.25 * Math.sin(phi * 67 + 2.9);
+    const k = Math.max(0, v - 0.3) / 0.8;
+    return 0.018 * k * Math.sqrt(k);
+  }
+
+  const VS = `#version 300 es
+    void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
+
+  const COMMON = `
+    float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    // шум, периодический по x: угол обходит круг без шва
+    float pn(vec2 p, float per){
+      vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      float i0 = mod(i.x, per), i1 = mod(i.x + 1., per);
+      return mix(mix(hash(vec2(i0, i.y)), hash(vec2(i1, i.y)), f.x),
+                 mix(hash(vec2(i0, i.y + 1.)), hash(vec2(i1, i.y + 1.)), f.x), f.y);
+    }
+    float pfbm(vec2 p, float per){ float v = 0., a = .5; for (int i = 0; i < 5; i++){ v += a * pn(p, per); p *= 2.; per *= 2.; a *= .5; } return v / .97; }
+    float adiff(float a, float b){ return atan(sin(a - b), cos(a - b)); }
+    const float PI = 3.14159265;`;
+
+  // Поле короны в текстуре: жемчужные лучи, стримеры вдоль экватора, полярные плюмы,
+  // розовая хромосфера у края и несколько протуберанцев. Кодируем sqrt(L / 6).
+  const FIELD_FS = `#version 300 es
+    precision highp float;
+    out vec4 o;
+    uniform float T, EXT, axis;
+    ${COMMON}
+    // угол от оси экватора, ширина у основания, длина (в радиусах), яркость
+    const vec4 SA[5] = vec4[5](
+      vec4(.06, .5, 4.6, 1.25), vec4(PI - .1, .46, 4.6, 1.15), vec4(.7, .2, 3.2, .5),
+      vec4(PI + .62, .24, 3.4, .55), vec4(-2.35, .16, 2.6, .3));
+    const float SB[5] = float[5](.9, -.7, 1.6, -1.3, .6);
+    // протуберанцы: экранный угол, ширина, высота, зерно
+    const vec4 PR[4] = vec4[4](
+      vec4(-.42, .05, .36, .2), vec4(2.75, .075, .3, .7), vec4(1.62, .035, .24, 1.3), vec4(-2.3, .09, .27, 2.1));
+    void main(){
+      vec2 q = (gl_FragCoord.xy / T - .5) * 2. * EXT; q.y = -q.y;
+      float r = length(q);
+      if (r < .97) { o = vec4(0.); return; }
+      float th = atan(q.y, q.x);
+      float u = th / (2. * PI) + .5;
+      float lr = log(r);
+      float a = th - axis;
+      float s = sin(a), c = cos(a);
+      // лучи расходятся чуть сильнее радиального — как силовые линии у полюсов
+      float ub = u + .02 * sin(2. * a) * (1. - 1. / r);
+      float rays = smoothstep(.22, .85, pfbm(vec2(ub * 80., lr * 2.), 80.)) * .7
+                 + smoothstep(.3, .85, pfbm(vec2(ub * 260., lr * 4.5), 260.)) * .3;
+      // внутренняя корона: ровное жемчужное кольцо, вытянутое вдоль экватора; у полюсов — корональные дыры
+      float K = pow(r, -3.6) * (.34 + .9 * c * c) + .22 * pow(r, -7.);
+      float st = 0.;
+      for (int k = 0; k < 5; k++) {
+        vec4 S = SA[k];
+        float d = adiff(a, S.x + SB[k] * (r - 1.) * .05);
+        float w = S.y * (.26 + .74 * exp(-(r - 1.) * 1.3));
+        st += S.w * exp(-d * d / (w * w)) * pow(r, -1.5) * smoothstep(S.z, S.z * .4, r);
+      }
+      float pol = smoothstep(.7, .97, abs(s));
+      float plumes = pol * pow(pfbm(vec2(ub * 150., lr * .8), 150.), 2.5) * pow(r, -4.) * 3.4;
+      float C = 2.1 * K * (.6 + .6 * rays) + 1.5 * st * (.5 + .7 * rays) + plumes;
+      C *= smoothstep(EXT, EXT * .7, r);
+      vec3 col = C * mix(vec3(1., .965, .91), vec3(.8, .87, 1.), smoothstep(1.05, 2.8, r));
+      float chrom = exp(-pow((r - 1.007) / .008, 2.)) * (.7 + .6 * pn(vec2(u * 260., 0.), 260.));
+      float pr = 0.;
+      for (int k = 0; k < 4; k++) {
+        vec4 P = PR[k];
+        float d = adiff(th, P.x) / P.y;
+        float h = r - 1.;
+        float top = P.z * (.45 + .55 * pn(vec2(d * 1.8 + P.w * 9., P.w * 3.), 1e4));
+        float body = exp(-d * d * 1.4) * smoothstep(top, top * .5, h);
+        float wisp = pn(vec2((d + P.w) * 5., h * 70.), 1e4) * .6 + pn(vec2((d - P.w) * 11., h * 150.), 1e4) * .4;
+        pr += body * smoothstep(.25, .75, wisp + body * .25);
+      }
+      // протуберанцы и хромосфера — отдельно, в альфе: поверх яркой короны их надо подмешивать цветом
+      o = vec4(sqrt(col / 6.), clamp(pr * 1.4 + chrom, 0., 1.));
+    }`;
+
+  const MAIN_FS = `#version 300 es
+    precision highp float;
+    out vec4 o;
+    uniform sampler2D field;
+    uniform vec2 res, sun, moon, fpos;
+    uniform vec3 planet, paper, nTop, nBot;
+    uniform float dpr, time, rs, km, EXT, night, light, corona, glare, flash, rug, rugAng;
+    uniform vec4 beads[8];
+    ${COMMON}
+    float valley(float p){
+      float v = .55 * sin(p * 23. + 1.7) + .3 * sin(p * 41. + .4) + .25 * sin(p * 67. + 2.9);
+      float k = max(0., v - .3) / .8;
+      return .018 * k * sqrt(k);
+    }
+    vec3 spectrum(float h){ return .5 + .5 * cos(6.28318 * (vec3(0., .33, .67) + h)); }
+    vec3 addLight(vec3 base, vec3 L){ return 1. - (1. - base) * exp(-L); }
+    void main(){
+      vec2 P = vec2(gl_FragCoord.x, res.y * dpr - gl_FragCoord.y) / dpr;
+      vec2 uv = P / res;
+      // ночь при полной фазе: синяя глубина сверху, по горизонту — тёплый отсвет «заката со всех сторон»
+      vec3 sky = mix(nTop, nBot, uv.y) + vec3(.07, .04, .025) * pow(smoothstep(.55, 1., uv.y), 2.);
+      vec3 col = mix(paper, sky, night);
+
+      vec2 q = (P - sun) / rs; float r = length(q);
+      vec2 mq = (P - moon) / rs; float rm = length(mq);
+      float aa = .65 / rs;
+      float ph = atan(mq.y, mq.x), dph = adiff(ph, rugAng);
+      float R = km - rug * exp(-dph * dph * 4.) * valley(ph);
+      float inMoon = smoothstep(R + aa, R - aa, rm);
+
+      if (planet.z > .001) {
+        float dp = length(P - planet.xy);
+        col = addLight(col, vec3(1., .97, .9) * planet.z * (exp(-dp * dp / 1.3) * 2.2 + exp(-dp / 4.5) * .12));
+      }
+
+      vec3 L = vec3(0.);
+      float rose = 0.;
+      if (corona > .001) {
+        vec2 t = vec2(q.x, -q.y) / (2. * EXT) + .5;
+        if (t.x > 0. && t.y > 0. && t.x < 1. && t.y < 1.) { vec4 e = texture(field, t); L += e.rgb * e.rgb * 6. * corona; rose = e.a * corona; }
+      }
+      if (light > .001) {
+        float inSun = smoothstep(1. + aa, 1. - aa, r);
+        float mu = sqrt(max(0., 1. - r * r));
+        vec3 ph = mix(vec3(1., .5, .24), vec3(1., .96, .88), pow(mu, .4)) * (.4 + .6 * pow(mu, .55));
+        L += ph * inSun * light * 10.;
+      }
+      col = addLight(col, L * (1. - inMoon));
+      col = mix(col, vec3(1., .36, .5), rose * .92 * (1. - inMoon));
+      col = addLight(col, vec3(1., .3, .45) * rose * .5 * (1. - inMoon));
+      col *= 1. - inMoon;
+
+      // свет поверх края Луны: ореол серпа, чётки, бриллиант
+      vec3 F = vec3(0.);
+      if (glare > .001) {
+        float sd = max(max(r - 1., km - rm), 0.);
+        F += vec3(1., .93, .82) * glare * (exp(-sd / .035) * .8 + exp(-sd / .4) * .3 * (1. - inMoon));
+      }
+      for (int i = 0; i < 8; i++) {
+        vec4 b = beads[i];
+        if (b.z <= 0.) continue;
+        float d = length(P - b.xy) / rs;
+        F += vec3(1., .92, .88) * b.z * (exp(-d * d / .00005) * 5. + exp(-d / .016) * .9 + exp(-d / .07) * .2);
+      }
+      if (flash > .001) {
+        vec2 v = (P - fpos) / rs; float d = length(v); float a = atan(v.y, v.x);
+        float veil = 1. - .75 * inMoon;                    // широкий ореол почти не ложится на диск Луны
+        float core = exp(-d * d / .0008) * 18. + exp(-d / .05) * 4. + exp(-d / .14) * 1.6 * veil + (exp(-d / .5) * .7 + exp(-d / 1.6) * .2) * veil;
+        vec3 sp = vec3(0.);
+        for (int k = 0; k < 4; k++) {
+          float ang = .38 + float(k) * .785398;
+          vec2 dir = vec2(cos(ang), sin(ang));
+          float along = abs(dot(v, dir)), perp = abs(dot(v, vec2(-dir.y, dir.x)));
+          float w = .0025 + along * .008;
+          float len = (k == 0 || k == 2 ? 1. : .45) * (.12 + .8 * flash);
+          sp += exp(-perp * perp / (w * w)) * exp(-along / (len * vec3(1., .88, .76)));
+        }
+        // радужная кайма вокруг вспышки — как перелив фольги на карточках в разделе «Студия»
+        float ring = exp(-pow((d - .42) / .03, 2.)) * (.6 + .4 * cos(a * 2. - .8));
+        vec3 irid = spectrum(d * 2.2 + a * .16 + time * .02) * ring * .16;
+        F += flash * (vec3(1., .97, .93) * core + sp * 1.3 + irid);
+      }
+      col = addLight(col, F);
+      col += (hash(P + fract(time * 7.)) - .5) / 255.;
+      o = vec4(col, 1.);
+    }`;
+
+  function compile(gl, vs, fs) {
+    const prog = gl.createProgram();
+    for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { console.warn('Rebis eclipse', gl.getShaderInfoLog(sh)); return null; }
+      gl.attachShader(prog, sh); gl.deleteShader(sh);
+    }
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { console.warn('Rebis eclipse', gl.getProgramInfoLog(prog)); return null; }
+    return prog;
+  }
+
+  function createGL(canvas) {
+    const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true, depth: false, stencil: false });
+    if (!gl) return null;
+    const pField = compile(gl, VS, FIELD_FS), pMain = compile(gl, VS, MAIN_FS);
+    if (!pField || !pMain) return null;
+    const loc = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)]));
+    const UF = loc(pField, ['T', 'EXT', 'axis']);
+    const UM = loc(pMain, ['field', 'res', 'sun', 'moon', 'fpos', 'planet', 'paper', 'nTop', 'nBot', 'dpr', 'time', 'rs', 'km', 'EXT', 'night', 'light', 'corona', 'glare', 'flash', 'rug', 'rugAng', 'beads']);
+    const vao = gl.createVertexArray();
+    const tex = gl.createTexture(), fbo = gl.createFramebuffer();
+    let W = 0, H = 0, dpr = 1, rs = 0, size = 0, lost = false;
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
+
+    function buildField() {
+      const s = Math.max(256, Math.min(2048, Math.ceil(2 * EXT * rs * dpr * 0.85)));
+      size = s;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, s, s, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.viewport(0, 0, s, s);
+      gl.useProgram(pField);
+      gl.uniform1f(UF.T, s); gl.uniform1f(UF.EXT, EXT); gl.uniform1f(UF.axis, -0.34);
+      gl.bindVertexArray(vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+
+    return {
+      kind: 'gl',
+      resize(w, h, r) {
+        dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+        const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+        if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+        const rebuild = Math.abs(r - rs) > 0.5 || !size;
+        W = w; H = h; rs = r;
+        if (rebuild && !lost) buildField();
+      },
+      draw(st) {
+        if (lost || !W) return;
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.useProgram(pMain);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1i(UM.field, 0);
+        gl.uniform2f(UM.res, W, H); gl.uniform1f(UM.dpr, dpr);
+        gl.uniform2f(UM.sun, st.sun[0], st.sun[1]); gl.uniform2f(UM.moon, st.moon[0], st.moon[1]);
+        gl.uniform2f(UM.fpos, st.fpos[0], st.fpos[1]);
+        gl.uniform3f(UM.planet, st.planet[0], st.planet[1], st.planet[2]);
+        gl.uniform3f(UM.paper, PAPER[0] / 255, PAPER[1] / 255, PAPER[2] / 255);
+        gl.uniform3f(UM.nTop, N_TOP[0] / 255, N_TOP[1] / 255, N_TOP[2] / 255);
+        gl.uniform3f(UM.nBot, N_BOT[0] / 255, N_BOT[1] / 255, N_BOT[2] / 255);
+        gl.uniform1f(UM.time, st.time); gl.uniform1f(UM.rs, rs); gl.uniform1f(UM.km, st.km); gl.uniform1f(UM.EXT, EXT);
+        gl.uniform1f(UM.night, st.night); gl.uniform1f(UM.light, st.light); gl.uniform1f(UM.corona, st.corona);
+        gl.uniform1f(UM.glare, st.glare); gl.uniform1f(UM.flash, st.flash); gl.uniform1f(UM.rug, st.rug); gl.uniform1f(UM.rugAng, st.rugAng);
+        gl.uniform4fv(UM.beads, st.beads);
+        gl.bindVertexArray(vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    };
+  }
+
+  // ---------- без WebGL: тот же сюжет на canvas 2D ----------
+  function createFlat(canvas) {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    let W = 0, H = 0, dpr = 1, rs = 0, field = null;
+    const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+    const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+
+    function buildField() {
+      const R = rs * dpr, s = Math.ceil(2 * EXT * R);
+      const c = document.createElement('canvas'); c.width = c.height = s;
+      const g = c.getContext('2d');
+      g.translate(s / 2, s / 2);
+      const glow = g.createRadialGradient(0, 0, R, 0, 0, R * EXT);
+      glow.addColorStop(0, 'rgba(255,248,236,1)');
+      glow.addColorStop(0.05, 'rgba(240,243,250,.6)');
+      glow.addColorStop(0.22, 'rgba(206,218,242,.16)');
+      glow.addColorStop(1, 'rgba(206,218,242,0)');
+      g.fillStyle = glow; g.beginPath(); g.arc(0, 0, R * EXT, 0, Math.PI * 2); g.fill();
+      g.globalCompositeOperation = 'lighter';
+      let seed = 11;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 420; i++) {
+        const a = rnd() * Math.PI * 2, eq = Math.abs(Math.cos(a + 0.34));
+        const len = R * (1.25 + rnd() * 1.1 + eq * eq * eq * rnd() * 2.8);
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const lg = g.createLinearGradient(ca * R, sa * R, ca * len, sa * len);
+        lg.addColorStop(0, `rgba(236,241,252,${0.05 + rnd() * 0.12})`); lg.addColorStop(1, 'rgba(236,241,252,0)');
+        g.strokeStyle = lg; g.lineWidth = R * (0.006 + rnd() * 0.03);
+        g.beginPath(); g.moveTo(ca * R, sa * R); g.lineTo(ca * len, sa * len); g.stroke();
+      }
+      g.globalCompositeOperation = 'source-over';
+      g.strokeStyle = 'rgba(255,90,130,.85)'; g.lineWidth = R * 0.012;
+      g.beginPath(); g.arc(0, 0, R * 1.004, 0, Math.PI * 2); g.stroke();
+      return c;
+    }
+
+    return {
+      kind: 'flat',
+      resize(w, h, r) {
+        dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
+        canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+        const rebuild = Math.abs(r - rs) > 0.5 || !field;
+        W = w; H = h; rs = r;
+        if (rebuild) field = buildField();
+      },
+      draw(st) {
+        if (!W) return;
+        const [sx, sy] = st.sun, [mx, my] = st.moon;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, rgb(mix(PAPER, N_TOP, st.night)));
+        sky.addColorStop(1, rgb(mix(PAPER, N_BOT, st.night)));
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+        if (st.corona > 0.001) {
+          ctx.globalAlpha = st.corona;
+          const e = EXT * rs;
+          ctx.drawImage(field, sx - e, sy - e, e * 2, e * 2);
+          ctx.globalAlpha = 1;
+        }
+        if (st.light > 0.001) {
+          const ph = ctx.createRadialGradient(sx, sy, 0, sx, sy, rs);
+          ph.addColorStop(0, 'rgba(255,250,240,1)'); ph.addColorStop(0.8, 'rgba(255,236,206,1)'); ph.addColorStop(1, 'rgba(255,170,100,1)');
+          ctx.globalAlpha = st.light; ctx.fillStyle = ph;
+          ctx.beginPath(); ctx.arc(sx, sy, rs, 0, Math.PI * 2); ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.fillStyle = '#000';
+        ctx.beginPath(); ctx.arc(mx, my, rs * st.km, 0, Math.PI * 2); ctx.fill();
+        ctx.globalCompositeOperation = 'lighter';
+        if (st.glare > 0.001) {
+          const gx = sx + (sx - mx) * 0.7, gy = sy + (sy - my) * 0.7;
+          const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, rs * 0.9);
+          g.addColorStop(0, `rgba(255,240,215,${0.6 * st.glare})`); g.addColorStop(1, 'rgba(255,240,215,0)');
+          ctx.fillStyle = g; ctx.fillRect(gx - rs, gy - rs, rs * 2, rs * 2);
+        }
+        if (st.flash > 0.001) {
+          const [fx, fy] = st.fpos, f = st.flash, R = rs * (0.3 + 0.9 * f);
+          const g = ctx.createRadialGradient(fx, fy, 0, fx, fy, R);
+          g.addColorStop(0, `rgba(255,255,255,${f})`); g.addColorStop(0.08, `rgba(255,248,236,${0.8 * f})`); g.addColorStop(1, 'rgba(255,248,236,0)');
+          ctx.fillStyle = g; ctx.fillRect(fx - R, fy - R, R * 2, R * 2);
+          ctx.strokeStyle = `rgba(255,250,240,${0.7 * f})`; ctx.lineWidth = 1;
+          for (let k = 0; k < 4; k++) {
+            const a = 0.38 + k * Math.PI / 4, l = R * (k % 2 ? 0.7 : 1.3);
+            ctx.beginPath(); ctx.moveTo(fx - Math.cos(a) * l, fy - Math.sin(a) * l); ctx.lineTo(fx + Math.cos(a) * l, fy + Math.sin(a) * l); ctx.stroke();
+          }
+        }
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    };
+  }
+
+  window.REBIS_ECLIPSE = {
+    valley,
+    sky(night, y) { const t = night, c = y < 0.5 ? N_TOP : N_BOT; return PAPER.map((v, i) => Math.round(v + (c[i] - v) * t)); },
+    create(canvas) { return createGL(canvas) || createFlat(canvas); },
+    createFlat
+  };
+})();
