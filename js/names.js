@@ -40,27 +40,29 @@
   const rows = [...list.querySelectorAll('.nm-row')].map((el, i) => ({ el, i, t: el.querySelector('.nm-t'), b: el.querySelector('.nm-b'), x: null, on: false, tw: 0 }));
   list.addEventListener('click', (e) => {
     const b = e.target.closest('.nm-b');
-    if (b && window.PENUMBRA_UI) window.PENUMBRA_UI.openLive(C.cases[+b.dataset.i]);
+    if (!b || !window.PENUMBRA_UI) return;
+    // окно раскрывается из превью, если оно сейчас показывает эту работу, иначе — из строки
+    const i = +b.dataset.i;
+    window.PENUMBRA_UI.openLive(C.cases[i], 0, pv.isConnected && shown === i && card.vis > 0.5 ? pvIn : b.querySelector('.nm-t'));
   });
 
   if (RM) { rows.forEach((r) => r.el.classList.add('on')); pv.remove(); return; }
 
-  // снимки грузим, когда секция близко
-  const loadImgs = () => pvImgs.forEach((im) => { if (!im.src) im.src = im.dataset.src; });
-  new IntersectionObserver((es, o) => { if (es.some((e) => e.isIntersecting)) { loadImgs(); o.disconnect(); } }, { rootMargin: '100% 0px' }).observe(sec);
+  for (const im of pvImgs) im.src = im.dataset.src;
 
-  let W = 0, padX = 0;
+  let W = 0, padX = 0, dirty = true, lastScroll = -1;
   function layout() {
+    dirty = true;
     W = list.clientWidth;
     padX = parseFloat(getComputedStyle(list).paddingLeft) || 0;
     rows.forEach((r) => { r.tw = r.t.getBoundingClientRect().width; r.x = null; });
   }
 
   // курсор
-  const ptr = { x: 0, y: 0, in: false, t: 0 };
+  const ptr = { x: 0, y: 0, in: false };
   if (fine) {
-    list.addEventListener('pointermove', (e) => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.in = true; ptr.t = performance.now(); });
-    list.addEventListener('pointerleave', () => { ptr.in = false; });
+    list.addEventListener('pointermove', (e) => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.in = true; dirty = true; });
+    list.addEventListener('pointerleave', () => { ptr.in = false; dirty = true; });
   }
 
   let active = -1, shown = -1, z = 1;
@@ -70,13 +72,20 @@
     shown = i;
     if (i < 0) return;
     const im = pvImgs[i];
-    if (!im.src) im.src = im.dataset.src;
     im.style.zIndex = ++z;
     im.classList.remove('in'); void im.offsetWidth; im.classList.add('in');
     pvL.textContent = `Нажмите, чтобы открыть ${C.cases[i].title} вживую`;
   }
 
   function frame() {
+    // в виде «Сетка» список скрыт (js/gallery.js): превью убираем и геометрию не читаем
+    if (sec.dataset.view && sec.dataset.view !== 'index') {
+      if (card.vis > 0 || active >= 0) { card.vis = 0; card.x = null; pv.style.opacity = '0'; active = -1; shown = -1; rows.forEach((r) => { r.on = false; r.el.classList.remove('on'); }); }
+      return;
+    }
+    if (!dirty && lastScroll === scrollY) return;
+    lastScroll = scrollY;
+    dirty = false;
     const s = sec.getBoundingClientRect(), H = innerHeight;
     if (s.bottom < 0 || s.top > H) { if (card.vis > 0) { card.vis = 0; pv.style.opacity = '0'; } return; }
     let best = -1, bd = 1e9, hover = -1;
@@ -127,6 +136,8 @@
       card.x = lerp(card.x, tx, 0.12); card.y = lerp(card.y, ty, 0.12);
       card.rot = lerp(card.rot, clamp((card.x - px) * 0.12, -7, 7), 0.15);
     }
+    dirty = Math.abs(card.vis - visT) > .0001 || (tx !== undefined &&
+      (Math.abs(card.x - tx) + Math.abs(card.y - ty) > .01 || Math.abs(card.rot) > .001));
     if (card.x !== null) {
       const sc = 0.86 + 0.14 * card.vis;
       pv.style.transform = `translate3d(${card.x.toFixed(1)}px,${card.y.toFixed(1)}px,0) rotate(${card.rot.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
@@ -137,4 +148,10 @@
   addEventListener('resize', layout);
   if (document.fonts) document.fonts.load('800 100px "C-Onest"', 'Аа').then(() => document.fonts.ready).then(layout);
   window.PENUMBRA_UI.watchSection(sec, frame);
+  // для переходов между видами (js/gallery.js): пересчитать строки сразу и узнать, где сейчас превью
+  window.REBIS_NAMES = {
+    sync() { layout(); frame(); },
+    active: () => (card.vis > 0.5 ? active : -1),
+    preview: () => pvIn
+  };
 })();

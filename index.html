@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="css/dive.css">
 <link rel="stylesheet" href="css/process.css">
   <link rel="stylesheet" href="css/names.css">
+  <link rel="stylesheet" href="css/gallery.css">
 <script>document.documentElement.classList.add('js');try{if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('rm')}catch(e){}</script>
 </head>
 <body>
@@ -41,7 +42,10 @@
     <a href="#approach">Подход</a>
     <a href="#contact">Контакты</a>
   </nav>
-  <a class="nav-cta" href="#contact">Обсудить проект</a>
+  <div class="nav-r">
+    <button class="nav-snd" id="nav-snd" type="button" aria-pressed="false" aria-label="Звук интерфейса"><i></i><i></i><i></i><i></i></button>
+    <a class="nav-cta" href="#contact">Обсудить проект</a>
+  </div>
 </header>
 
 <main>
@@ -115,7 +119,7 @@
   <section class="nm" id="index" aria-labelledby="nm-h">
     <header class="nm-head">
       <h2 class="nm-h" id="nm-h"><span data-ink="l">Все работы</span></h2>
-      <p class="nm-k"><span id="nm-n">11</span> сайтов. Нажмите на название, чтобы открыть сайт вживую.</p>
+      <p class="nm-k"><span id="nm-n">11</span> сайтов. Исследуйте их в пространстве или переключайтесь между списком и сеткой внизу. Нажмите на проект, чтобы открыть сайт вживую.</p>
     </header>
     <ul class="nm-list" id="nm-list"></ul>
   </section>
@@ -182,9 +186,9 @@
       <div class="ct-actions" id="ct-actions"></div>
     </div>
     <div class="ct-cover" aria-hidden="true">
-      <p class="ct-word" data-ink="l">REBIS</p>
-      <img class="ct-p ct-pb" src="img/bogdan.webp" alt="" loading="lazy">
-      <img class="ct-p ct-ps" src="img/sergey.webp" alt="" loading="lazy">
+      <p class="ct-word">REBIS</p>
+      <canvas class="ct-type"></canvas>
+      <canvas class="ct-water"></canvas>
     </div>
     <footer class="ct-foot">
       <span>© 2026 Rebis</span>
@@ -209,16 +213,24 @@
 <script src="js/vendor/ScrollTrigger.min.js"></script>
 <script src="js/vendor/lenis.min.js"></script>
 <script src="js/config.js"></script>
+<script src="js/preload.js"></script>
 <script src="js/cursor.js"></script>
 <script src="js/cover.js"></script>
 <script src="js/main.js"></script>
 <script src="js/nav.js"></script>
 <script src="js/lens.js"></script>
-<script src="js/hero.js"></script>
-<script src="js/dive.js"></script>
+<script src="js/case-transitions.js"></script>
+  <script src="js/dive.js"></script>
 <script src="js/eclipse.js"></script>
+<script src="js/constellation.js"></script>
 <script src="js/process.js"></script>
+<script src="js/finale.js"></script>
+<script src="js/water.js"></script>
 <script src="js/names.js"></script>
+<script src="js/gallery.js"></script>
+<script src="js/micro.js"></script>
 <script src="js/studio.js"></script>
+<script src="js/studio-tools.js"></script>
+<script src="js/hero.js"></script>
 </body>
 </html>

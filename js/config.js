@@ -9,6 +9,64 @@ window.PENUMBRA = {
     { label: 'Почта', href: '' }
   ],
 
+  // Инструменты основателей (секция «Студия», js/studio-tools.js).
+  // Каждый инструмент — иконка в духе macOS: скруглённый «суперэллипсом» квадрат, знак внутри.
+  // Чтобы добавить технологию: положите SVG знака в img/tools/ и допишите строку в tools.
+  //   label — подпись при наведении, title — полное доступное название,
+  //   bg — фон иконки, градиент сверху вниз; fg — перекрасить знак в один цвет (для чёрных знаков на тёмном);
+  //   inset — доля иконки, которую занимает знак (по умолчанию .58, надписям — больше),
+  //   slot — где иконка стоит рядом с портретом, в межзрачковых расстояниях от точки глаз
+  //          (x наружу от шва отрицательный у Сергея и положительный у Богдана; y вниз),
+  //   slotM — то же на телефоне (над головой), from — откуда она выходит из-за силуэта
+  //          (на телефоне — из-за макушки, можно задать fromM),
+  //   depth — глубина слоя (параллакс, тень), glow — цвет отсвета на портрете.
+  founders: [
+    { id: 'sergey', side: 'S', name: 'Сергей',
+      // характер движения: Сергей парит мягче и медленнее, Богдан — собраннее и точнее
+      float: { amp: 3.6, speed: 0.42 },
+      tools: [
+        { id: 'claude', label: 'Claude', title: 'Claude, Anthropic', src: 'img/tools/claude.svg',
+          bg: ['#fbf7f0', '#ece4d6'], inset: 0.6, slot: [-1.9, -2.15], slotM: [0.9, -2.95], from: [-0.35, -0.75], depth: 1.2, glow: '#ff9a6b' },
+        { id: 'figma', label: 'Figma', title: 'Figma', src: 'img/tools/figma.svg',
+          bg: ['#2f2f2f', '#0c0c0c'], inset: 0.56, slot: [-3.55, 2.05], slotM: [0, -4.15], from: [-1.25, 2.3], depth: 0.92, glow: '#a07bff' },
+        { id: 'gsap', label: 'GSAP', title: 'GSAP, анимация', src: 'img/tools/gsap.svg',
+          bg: ['#1f2320', '#0b0c0c'], fg: '#0ae448', inset: 0.7, slot: [-2.6, 1.1], slotM: [-1, -2.95], from: [-1, 1.25], depth: 1.06, glow: '#3ff07a' },
+        { id: 'threejs', label: 'Three.js', title: 'Three.js, 3D в браузере', src: 'img/tools/threejs.svg',
+          bg: ['#ffffff', '#e9ebef'], fg: '#111111', inset: 0.54, slot: [2.1, -1.6], slotM: [1.8, -4.15], from: [0.75, -0.75], depth: 0.88, glow: '#d6dbe4' },
+        { id: 'tailwind', label: 'Tailwind CSS', title: 'Tailwind CSS', src: 'img/tools/tailwind.svg',
+          bg: ['#1e293b', '#0b1120'], inset: 0.64, slot: [-3.5, 3.95], slotM: [2.75, -2.95], from: [-1.6, 3], depth: 1.12, glow: '#38bdf8' },
+        { id: 'webgl', label: 'WebGL', title: 'WebGL, шейдеры', src: 'img/tools/webgl.svg',
+          bg: ['#ffffff', '#f1ecec'], inset: 0.74, slot: [2.15, 0.55], slotM: [3.6, -4.15], from: [0.85, 0.45], depth: 0.96, glow: '#ff6b6b' }
+      ] },
+    { id: 'bogdan', side: 'B', name: 'Богдан',
+      float: { amp: 2.4, speed: 0.6 },
+      tools: [
+        { id: 'openai', label: 'ChatGPT', title: 'ChatGPT, OpenAI', src: 'img/tools/openai.svg',
+          bg: ['#2b2b2b', '#050505'], fg: '#ffffff', inset: 0.6, slot: [1.85, -2.2], slotM: [-0.9, -2.95], from: [0.35, -0.8], depth: 1.18, glow: '#c9e8df' },
+        { id: 'cursor', label: 'Cursor', title: 'Cursor', src: 'img/tools/cursor.svg',
+          bg: ['#33322d', '#121210'], fg: '#ecebe6', inset: 0.52, slot: [3.7, -1.4], slotM: [0, -4.15], from: [0.5, 0.55], depth: 0.86, glow: '#d8d4c4' },
+        { id: 'go', label: 'Go', title: 'Go, язык программирования', src: 'img/tools/go.svg',
+          bg: ['#3fd0ef', '#00a3cc'], fg: '#ffffff', inset: 0.72, slot: [3.55, 2.15], slotM: [1, -2.95], from: [1.1, 2.4], depth: 1.02, glow: '#5fd7f2' },
+        { id: 'github', label: 'GitHub', title: 'GitHub', src: 'img/tools/github.svg',
+          bg: ['#ffffff', '#eceef1'], fg: '#1f2328', inset: 0.6, slot: [-2.1, -1.7], slotM: [-1.8, -4.15], from: [-0.75, -0.75], depth: 0.94, glow: '#c8ccd2' },
+        { id: 'react', label: 'React', title: 'React', src: 'img/tools/react.svg',
+          bg: ['#2c313c', '#14161b'], inset: 0.62, slot: [2.35, 1.1], slotM: [-2.75, -2.95], from: [0.95, 1.15], depth: 1.1, glow: '#61dafb' },
+        { id: 'vite', label: 'Vite', title: 'Vite, сборка', src: 'img/tools/vite.svg',
+          bg: ['#ffffff', '#efe9fb'], inset: 0.56, slot: [3.55, 3.95], slotM: [-3.6, -4.15], from: [1.5, 3], depth: 0.9, glow: '#b58cff' }
+      ] }
+  ],
+  // Движение логотипов: длительности в секундах, пружины, параллакс.
+  toolsMotion: {
+    enter: 0.86, exit: 0.6, stagger: 0.085,      // появление, уход, шаг между логотипами
+    scale0: 0.48, overshoot: 1.045, rot0: 16,     // стартовый масштаб, перелёт масштаба, стартовый поворот (±градусы)
+    spring: { k: 160, c: 19 },                    // пружина положения: жёсткость и затухание
+    parallax: 16, magnet: 0.2, magnetRadius: 1.5, // сдвиг слоя за курсором (px × глубина), притяжение и его радиус (в размерах логотипа)
+    hoverScale: 1.12,                             // увеличение под курсором
+    icon: 68, iconM: 40,                          // сторона иконки: на компьютере при портрете высотой 750 px и на телефоне шириной 390 px
+    phoneCount: 3,                                // сколько иконок показывать на телефоне (первые по списку)
+    glow: 0.32                                     // сила отсвета на портрете (0 — выключить)
+  },
+
   // Работы. featured: true — большая сцена с живым сайтом. Остальные — в общем индексе.
   // theme: 'dark' | 'light' — фон сцены. path — папка сайта внутри cases/.
   cases: [

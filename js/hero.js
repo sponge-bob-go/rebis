@@ -5,7 +5,13 @@
   — мозаика: там, где прошёл курсор, лица собраны из плиток — кусочков наших сайтов
     (атлас img/atlas.webp: 256 плиток, отсортированы по яркости). Крупные плитки на фоне,
     мелкие на лицах; цвет плитки подгоняется под цвет лица, сама плитка остаётся видна;
-  — край мозаики: плитки вырастают из точек, по кромке — мягкий радужный перелив.
+  — край мозаики: плитки вырастают из точек, по кромке — мягкий радужный перелив;
+  — объём: каждая плитка — отдельный квад (инстансинг в том же контексте). Под курсором плитки
+    приподнимаются волной («мембрана» в маленькой float-текстуре: пружина + связь с соседями),
+    наклоняются, отбрасывают мягкую тень; свет идёт от курсора, у поднятых — хроматическая фаска.
+    Зажатая кнопка: короткое напряжение в точке нажатия, затем волна разлёта — плитки расходятся
+    в облако, часть выходит далеко вперёд и поворачивается, облако следует за курсором.
+    Отпустили — у каждой плитки своя пружина, облако собирается вразнобой; можно перебить в любой момент.
   Экономия: рисуем только когда что-то меняется, разрешение подстраивается под скорость
   устройства, маленькая копия маски читается асинхронно (без остановки видеокарты).
 */
@@ -70,27 +76,69 @@
     return 42.*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
   }`;
 
-  // След курсора: затухание + новый мазок отрезком (маска в 1/4 разрешения)
-  const FS_MASK = `#version 300 es
-  precision highp float;
-  in vec2 vUv; out vec4 o;
-  uniform sampler2D uPrev; uniform vec2 uA; uniform vec2 uB; uniform float uRad; uniform float uStr;
+  // ---------- Поле взаимодействия (1/4 разрешения, две текстуры, пинг-понг) ----------
+  // R — след курсора: где мозаика проявлена (затухает медленно, как раньше).
+  // G, B — «мембрана» под плитками: высота подъёма h (1 = uLift css px) и её скорость.
+  //        Каждый тексель тянется пружиной к цели (горб под курсором) и связан с соседями
+  //        (дискретное волновое уравнение): так появляется плавная волна и мягкое возвращение
+  //        с небольшим перелётом. Затухание подобрано, чтобы рябь гасла меньше чем за секунду.
+  // A, второй буфер R — «разлёт» σ при зажатой кнопке и его скорость. Цель — фронт, который
+  //        расходится от точки нажатия; у каждого текселя своя жёсткость (из стабильного хеша),
+  //        поэтому после отпускания плитки возвращаются вразнобой и с пружинкой, а не «назад по плёнке».
+  // Шаг симуляции фиксированный (1/60 с), JS делает 0–3 шага за кадр — одинаково при 60 и 120 к/с.
+  // Без float-буферов (редкие устройства) поле не симулируется: h и σ просто равны своим целям.
+  const FS_SIM = `#version 300 es
+  precision highp float; precision highp sampler2D;
+  in vec2 vUv;
+  layout(location=0) out vec4 o0;
+  layout(location=1) out vec4 o1;
+  uniform sampler2D uPrev; uniform sampler2D uPrev1;
+  uniform vec2 uA; uniform vec2 uB; uniform float uRad; uniform float uStr;
   uniform float uDecay; uniform float uSub; uniform float uAspect; uniform float uTime;
+  uniform vec4 uPush;     // горб под курсором: xy — курсор (uv), z — радиус (доля высоты), w — высота цели
+  uniform vec4 uPress;    // xy — точка нажатия (uv), z — радиус фронта разлёта, w — 1 пока кнопка зажата
+  uniform float uDent;    // короткая вмятина в точке нажатия: «напряжение поверхности»
+  uniform float uDt; uniform float uSimOn; uniform float uStep;
   ${NOISE}
+  float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
   float seg(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-7),0.,1.); return length(pa-ba*h); }
   void main(){
-    float prev=texture(uPrev, vUv).r;
-    prev=max(prev*uDecay-uSub,0.);
+    vec4 P=texture(uPrev, vUv); vec4 Q=texture(uPrev1, vUv);
     vec2 asp=vec2(uAspect,1.);
     float d=seg(vUv*asp, uA*asp, uB*asp);
-    float s=0.;
-    if(d<uRad*1.5){ float wob=1.+.3*snoise(vec3(vUv*6.,uTime*.5)); s=smoothstep(uRad*wob, uRad*.5, d)*uStr; }
-    o=vec4(clamp(prev + s*(1.-prev*.5),0.,1.),0.,0.,1.);
+    // след (только на первом шаге кадра — затухание рассчитано на кадр)
+    float R=P.r;
+    if(uStep<.5){
+      R=max(R*uDecay-uSub,0.);
+      float s=0.;
+      if(d<uRad*1.5){ float wob=1.+.3*snoise(vec3(vUv*6.,uTime*.5)); s=smoothstep(uRad*wob, uRad*.5, d)*uStr; }
+      R=clamp(R + s*(1.-R*.5),0.,1.);
+    }
+    float dp=length((vUv-uPress.xy)*asp);
+    float dq=length((vUv-uPush.xy)*asp);
+    float bump=uPush.w*exp(-dq*dq/(uPush.z*uPush.z)) - uDent*exp(-dp*dp/.0036);
+    float front=uPress.w*smoothstep(uPress.z, uPress.z-.12, dp);
+    if(uSimOn<.5){ o0=vec4(R, clamp(bump,0.,1.), 0., front); o1=vec4(0.,0.,0.,1.); return; }
+    vec2 px=1./vec2(textureSize(uPrev,0));
+    float h=P.g, hv=P.b;
+    float lap=texture(uPrev,vUv+vec2(px.x,0.)).g+texture(uPrev,vUv-vec2(px.x,0.)).g
+             +texture(uPrev,vUv+vec2(0.,px.y)).g+texture(uPrev,vUv-vec2(0.,px.y)).g-4.*h;
+    // пружина к цели 70/с², связь с соседями 820 текселей²/с², вязкость 9/с
+    float acc=70.*(bump-h)+820.*lap-9.*hv;
+    hv+=acc*uDt; h+=hv*uDt;
+    // разлёт: недодемпфированная пружина, жёсткость и затухание свои у каждого текселя
+    vec2 cell=floor(vUv/px);
+    float k=mix(24.,64.,hash(cell*.37+.11));
+    float c=2.*sqrt(k)*mix(.34,.62,hash(cell*.53+2.7));
+    float sig=P.a, sv=Q.r;
+    sv+=(k*(front-sig)-c*sv)*uDt; sig+=sv*uDt;
+    o0=vec4(R, clamp(h,-1.5,2.), clamp(hv,-60.,60.), clamp(sig,-.6,1.8));
+    o1=vec4(clamp(sv,-30.,30.),0.,0.,1.);
   }`;
 
-  const FS_SCENE = `#version 300 es
-  precision highp float;
-  in vec2 vUv; out vec4 o;
+  // Общие функции сцены: портреты, слово, проявление мозаики. Используются в вершинном
+  // шейдере плиток и во фрагментных шейдерах фона и плиток.
+  const COMMON = `
   uniform vec2 uView; uniform float uDpr; uniform float uTime;
   uniform sampler2D uMask; uniform sampler2D uS; uniform sampler2D uB; uniform sampler2D uW; uniform sampler2D uAt;
   uniform vec4 uRS; uniform vec4 uRB; uniform vec4 uRW;
@@ -125,6 +173,7 @@
     return vec4(c, clamp(t,0.,1.));
   }
   vec4 people(vec2 p, float lod){ return pair(tex(uS,uRS,p,lod,-1.), tex(uB,uRB,p,lod,1.), seamK(p)); }
+  float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
   vec3 film(float t){ return .55+.45*cos(6.2831*(t+vec3(0.,.33,.67))); }
   // слово: R — заливка, G — контур, B — номер буквы.
   // Буквы появляются по очереди: тонкий контур прорисовывается снизу вверх,
@@ -133,14 +182,14 @@
   vec4 wordAt(vec2 p){
     vec2 uv=(p-uRW.xy)/uRW.zw;
     if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.) return vec4(0.);
-    if(uWordIn>=1.){ vec4 t=texture(uW, uv); return vec4(t.r, t.g, 0., 0.); }
-    float li=floor(texture(uW, vec2(uv.x,.5)).b*8.);
+    if(uWordIn>=1.){ vec4 t=textureLod(uW, uv, 0.); return vec4(t.r, t.g, 0., 0.); }
+    float li=floor(textureLod(uW, vec2(uv.x,.5), 0.).b*8.);
     float k=clamp((uWordIn - li*.075)/.475, 0., 1.);
     float e=1.-pow(1.-k,3.);
     vec2 q=vec2(uv.x, uv.y - (1.-e)*.18);
     if(q.y<0.) return vec4(0.);
-    vec4 t=texture(uW, q);
-    float up=1.-q.y;                                  // 0 у основания буквы, 1 у верха
+    vec4 t=textureLod(uW, q, 0.);
+    float up=1.-q.y;
     float o=smoothstep(0.,.5,k)*1.15;
     float line=t.g*smoothstep(o, o-.06, up);
     float f=smoothstep(.32,1.,k);
@@ -149,6 +198,49 @@
     float front=t.r*exp(-abs(up-fy)*34.)*step(.001,f)*(1.-f);
     return vec4(fill, line, front, 1.-f);
   }
+  float revealAt(vec2 c, float h){
+    float m=textureLod(uMask, vec2(c.x/uView.x, 1.-c.y/uView.y), 0.).r;
+    m=max(m, smoothstep(uHold.z+uCell*2., uHold.z-uCell*2., length(c-uHold.xy)));
+    float sweep = uAll.y<.5 ? 1.-c.y/uView.y : length(c/uView-vec2(.5,.45))*1.3;
+    float g = .62*sweep + .38*h;
+    m=max(m, smoothstep(g, g+.3, uAll.x*1.3));
+    return m;
+  }
+  float sdBox(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
+  `;
+  const FS_HEAD = `#version 300 es
+  precision highp float; precision highp sampler2D;
+  in vec2 vUv; out vec4 o;
+  `;
+
+  // Один выбор размера на блок 2×2. В R8 хранятся точные значения 1, 2 или 4.
+  const FS_SIZES = FS_HEAD + COMMON + `
+    void main(){
+      vec2 b1=floor(gl_FragCoord.xy), b2=floor(b1/2.);
+      float cs=uCell, hb=hash(b2+.37);
+      vec2 b2c=(b2*4.+2.)*cs;
+      float size=1.;
+      float aBig=0.;
+      for(int i=0;i<5;i++){ vec2 o=i==0?vec2(0.):vec2(i<3?-1.:1., (i==1||i==3)?-1.:1.)*1.7*cs; aBig=max(aBig, people(b2c+o, 5.).a); }
+      if(aBig<.03 && hb>.28){ size=4.; }
+      else {
+        vec2 b1c=(b1*2.+1.)*cs;
+        float lodC=log2(cs*2.*float(textureSize(uS,0).x)/uRS.z);
+        float lmin=9., lmax=-9., amin=9., amax=0.;
+        for(int i=0;i<4;i++){
+          vec2 o=vec2(i==0||i==2?-.5:.5, i<2?-.5:.5)*cs;
+          vec4 q=people(b1c+o, lodC);
+          float l=lum(q.rgb); lmin=min(lmin,l); lmax=max(lmax,l); amin=min(amin,q.a); amax=max(amax,q.a);
+        }
+        float h1=hash(b1+.71);
+        if((amin>.97 && lmax-lmin<.05 && h1>.35) || (amax<.03 && h1>.3)){ size=2.; }
+      }
+      o=vec4(size/255.,0.,0.,1.);
+    }`;
+
+  // Фон: бумага, слово, портреты с мягкой тенью; под проявленными плитками — тёмный шов.
+  const FS_BG = FS_HEAD + COMMON + `
+  uniform highp sampler2D uSizes;
   vec3 dayAt(vec2 p){
     vec3 c=vec3(.957,.957,.949);
     vec2 dir = normalize(vec2(uView.x*.5, uView.y*.42) - uSun + vec2(1e-3));
@@ -161,90 +253,222 @@
     vec4 pr=people(p, 0.);
     return mix(c, pr.rgb, pr.a);
   }
-  float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
-  float revealAt(vec2 c, float h){
-    float m=texture(uMask, vec2(c.x/uView.x, 1.-c.y/uView.y)).r;
-    m=max(m, smoothstep(uHold.z+uCell*2., uHold.z-uCell*2., length(c-uHold.xy)));
-    float sweep = uAll.y<.5 ? 1.-c.y/uView.y : length(c/uView-vec2(.5,.45))*1.3;
-    float g = .62*sweep + .38*h;
-    m=max(m, smoothstep(g, g+.3, uAll.x*1.3));
-    return m;
-  }
-  float sdBox(vec2 p, vec2 b, float r){ vec2 q=abs(p)-b+r; return length(max(q,0.))+min(max(q.x,q.y),0.)-r; }
-
   void main(){
     vec2 p=vec2(gl_FragCoord.x/uDpr, uView.y-gl_FragCoord.y/uDpr);
     float cs=uCell;
     vec2 c1=floor(p/cs);
-    // быстрый выход: вокруг нет ни следа, ни кнопки, ни общей мозаики
     vec2 b2=floor(c1/4.), b2c=(b2*4.+2.)*cs;
     float hb=hash(b2+.37);
     float pre=max(revealAt(b2c,hb), revealAt((c1+.5)*cs, 0.));
-    vec3 day=dayAt(p);
-    vec3 col=day;
+    // где мозаика проявлена полностью, под плитками только шов: фото там не считаем
+    float k=0.;
     if(pre>.002){
-      // выбираем размер плитки: 4×4 на пустом фоне, 2×2 на ровных местах, 1×1 на лицах
-      float size=1.; vec2 tc=(c1+.5)*cs;
-      float aBig=0.;
-      for(int i=0;i<5;i++){ vec2 o=i==0?vec2(0.):vec2(i<3?-1.:1., (i==1||i==3)?-1.:1.)*1.7*cs; aBig=max(aBig, people(b2c+o, 5.).a); }
-      if(aBig<.03 && hb>.28){ size=4.; tc=b2c; }
-      else {
-        vec2 b1=floor(c1/2.), b1c=(b1*2.+1.)*cs;
-        float lodC=log2(cs*2.*float(textureSize(uS,0).x)/uRS.z);
-        float lmin=9., lmax=-9., amin=9., amax=0.;
-        for(int i=0;i<4;i++){
-          vec2 o=vec2(i==0||i==2?-.5:.5, i<2?-.5:.5)*cs;
-          vec4 q=people(b1c+o, lodC);
-          float l=lum(q.rgb); lmin=min(lmin,l); lmax=max(lmax,l); amin=min(amin,q.a); amax=max(amax,q.a);
-        }
-        float h1=hash(b1+.71);
-        if((amin>.97 && lmax-lmin<.05 && h1>.35) || (amax<.03 && h1>.3)){ size=2.; tc=b1c; }
-      }
-      float tsz=size*cs;
+      float size=round(texelFetch(uSizes,ivec2(floor(c1/2.)),0).r*255.);
+      vec2 tc=(floor(c1/size)+.5)*size*cs;
       float h=hash(tc*.013+.5), h2=hash(tc*.021+1.3);
       float v=revealAt(tc, h);
-      // плитка растёт из точки, с небольшим разбросом по времени
-      float s=clamp((v-h2*.22)/.55, 0., 1.);
-      s=s*s*(3.-2.*s);
-      if(s>.001){
-        float texScale=float(textureSize(uS,0).x)/uRS.z;
-        vec4 T=people(tc, log2(tsz*texScale)+.3);
-        float person=smoothstep(.25,.85,T.a);
-        float L=lum(T.rgb);
-        float idx = person>.5 ? clamp(floor(L*255.+(h-.5)*14.),0.,255.) : floor(h2*256.);
-        vec2 tile=vec2(mod(idx,16.), floor(idx/16.));
-        vec2 loc=(p-(tc-tsz*.5))/tsz;                     // 0..1 внутри плитки
-        float px=tsz*uDpr;
-        float lod=max(0., log2(128./px));
-        vec3 X=textureLod(uAt, (tile+clamp(loc,.002,.998))/16., lod).rgb;
-        vec3 M=textureLod(uAt, (tile+.5)/16., 7.).rgb;
-        // цвет лица берём из фото внутри плитки (чуть размытого), плитка ложится фактурой
-        vec4 Pl=people(p, log2(tsz*texScale/5.));
-        // на лице плитка даёт только светотень (без чужих оттенков), цвет остаётся живым
-        float dl=lum(X-M);
-        vec3 face=clamp(mix(T.rgb, Pl.rgb, .86) * (1.+dl*.9) + (X-M)*.08, 0., 1.);
-        vec3 bg=X*(.16+.24*h2) + vec3(.012,.013,.017);
-        vec3 tcol=mix(bg, face, person);
-        // контур слова поверх фона мозаики
-        vec4 w=wordAt(p);
-        tcol=mix(tcol, vec3(.86,.88,.94), w.y*.85*(1.-person));
-        // плитка-квадрат со скруглением и швом в 1 px
-        float g=.5/uDpr+.25;
-        float half_=.5*tsz*s - g;
-        float d=sdBox(p-tc, vec2(half_), min(3., tsz*.12));
-        float inside=clamp(.5-d*uDpr, 0., 1.);
-        vec3 grout=vec3(.03,.032,.04);
-        vec3 under=mix(day, grout, smoothstep(.55,1.,v));
-        col=mix(under, tcol, inside);
-        // мягкий радужный перелив на кромке растущих плиток
-        float edge=exp(-abs(d)*uDpr*.9)*4.*s*(1.-s)*(1.-smoothstep(.0,1.5,d));
-        vec3 iri=film(h*.7 + v*.9 + uTime*.07 + p.x/uView.x*.35);
-        col+=iri*edge*.32;
-      }
+      if(v-h2*.22>.0006) k=smoothstep(.55,1.,v);
     }
+    vec3 grout=vec3(.03,.032,.04);
+    vec3 col=k>.999 ? grout : mix(dayAt(p), grout, k);
     col*=1.-uFade;
     col+=(hash(p+fract(uTime*7.))-.5)*.018;
     o=vec4(col,1.);
+  }`;
+
+  // ---------- Плитки: один инстанс на ячейку сетки ----------
+  // Вершинный шейдер читает размер плитки из карты размеров: ячейка, которая не является
+  // углом своей плитки (или плитка ещё не проявилась), схлопывается в точку и не рисуется.
+  // Высота, наклон и разлёт берутся из поля взаимодействия, проекция — перспектива
+  // из точки над курсором. Два прохода тем же шейдером: тени на «пол», затем лицевые стороны.
+  const VS_TILE = `#version 300 es
+  precision highp float; precision highp sampler2D;
+  in vec2 aPos;
+  ${COMMON}
+  uniform highp sampler2D uSizes;
+  uniform ivec2 uGrid;          // ячеек по горизонтали и вертикали
+  uniform vec3 uCam;            // xy — точка схода (css px), z — фокусное расстояние
+  uniform vec3 uLight;          // источник света над курсором: xy (css px), высота
+  uniform vec4 uBurst;          // xy — точка нажатия, zw — смещение курсора от неё (облако следует за мышью)
+  uniform float uFlight;
+  uniform float uLift;          // высота «мембраны» 1.0 в css px
+  uniform float uPass;          // 0 — тени, 1 — плитки
+  uniform float uSpeed;         // скорость курсора 0..1: сила бликов
+  out vec2 vLoc;                // координата внутри плитки в долях её стороны (лицо — −.5….5)
+  flat out vec4 vT;             // цвет портрета в центре плитки, доля «человека»
+  flat out vec4 vTile;          // номер плитки в атласе, хеши, сторона плитки на экране (css px)
+  flat out vec4 vState;         // рост, проявление, высота (px), разлёт
+  flat out vec4 vGeo;           // центр плитки (css px), масштаб перспективы, полная сторона ячейки
+  flat out vec3 vN;             // нормаль лицевой стороны
+  out float vShadow;            // для тени: непрозрачность
+  mat3 rot(vec3 a){
+    float cx=cos(a.x), sx=sin(a.x), cy=cos(a.y), sy=sin(a.y), cz=cos(a.z), sz=sin(a.z);
+    mat3 X=mat3(1.,0.,0., 0.,cx,sx, 0.,-sx,cx);
+    mat3 Y=mat3(cy,0.,-sy, 0.,1.,0., sy,0.,cy);
+    mat3 Z=mat3(cz,sz,0., -sz,cz,0., 0.,0.,1.);
+    return Z*Y*X;
+  }
+  void cull(){ gl_Position=vec4(2.,2.,2.,1.); vLoc=vec2(0.); vShadow=0.; }
+  void main(){
+    ivec2 c=ivec2(gl_InstanceID % uGrid.x, gl_InstanceID / uGrid.x);
+    float size=round(texelFetch(uSizes, c/2, 0).r*255.);
+    int si=max(1,int(size));
+    if(c.x % si != 0 || c.y % si != 0){ cull(); return; }
+    float cs=uCell, tsz=size*cs;
+    vec2 tc=(floor(vec2(c)/size)+.5)*tsz;
+    float h=hash(tc*.013+.5), h2=hash(tc*.021+1.3);
+    float v=revealAt(tc, h);
+    float s=clamp((v-h2*.22)/.55, 0., 1.);
+    s=s*s*(3.-2.*s);
+    if(s<.001){ cull(); return; }
+
+    // содержимое плитки (как в прежней версии): цвет лица в центре и номер кусочка сайта
+    float texScale=float(textureSize(uS,0).x)/uRS.z;
+    vec4 T=people(tc, log2(tsz*texScale)+.3);
+    float person=smoothstep(.25,.85,T.a);
+    float idx = person>.5 ? clamp(floor(lum(T.rgb)*255.+(h-.5)*14.),0.,255.) : floor(h2*256.);
+
+    // поле взаимодействия в центре плитки и его наклон
+    vec2 mu=vec2(tc.x/uView.x, 1.-tc.y/uView.y);
+    vec2 px=1./vec2(textureSize(uMask,0));
+    vec4 F=textureLod(uMask, mu, 0.);
+    float hx=textureLod(uMask,mu+vec2(px.x,0.),0.).g-textureLod(uMask,mu-vec2(px.x,0.),0.).g;
+    float hy=textureLod(uMask,mu-vec2(0.,px.y),0.).g-textureLod(uMask,mu+vec2(0.,px.y),0.).g;
+    float texel=uView.x*px.x;                       // сторона текселя поля в css px
+    float lift=F.g*uLift;
+    float sig=F.a;
+    float h3=hash(tc*.017+2.1), h4=hash(tc*.029+3.7), h5=hash(tc*.011+5.3);
+    // наклон по склону мембраны (до ~5°) плюс свой небольшой наклон у каждой плитки
+    vec3 ang=vec3(atan(hy*uLift/(2.*texel)), -atan(hx*uLift/(2.*texel)), 0.);
+    ang.xy=clamp(ang.xy,-.09,.09) + (vec2(h4,h5)-.5)*.05*clamp(abs(F.g),0.,1.);
+    // разлёт: промежутки растут от точки нажатия, немного плиток выходит далеко вперёд,
+    // плитки поворачиваются; облако чуть следует за курсором (дальние слои — сильнее)
+    float depth=.12+.88*h3*h3*h3;
+    float sg=max(sig,0.);
+    vec2 off=(tc-uBurst.xy)*sig*.085 + (vec2(h4,h5)-.5)*tsz*.6*sig + uBurst.zw*sg*(.08+.3*depth);
+    float z=lift + sig*(26.+300.*depth);
+    ang+=vec3((h4-.5)*1.3, (h3-.5)*1.3, (h5-.5)*.5)*sig;
+    float sc=s*(1.-.18*clamp(sig,0.,1.));
+    if(uFlight>0.){
+      vec2 ray=tc-uView*.5;
+      float travel=uFlight*(.46+.96*depth);
+      z+=uCam.z*travel;
+      if(z>=uCam.z*.94){ cull(); return; }
+      off+=travel*(ray*.11+vec2(-ray.y,ray.x)*.22+(vec2(h4,h5)-.5)*tsz*2.);
+      ang+=travel*vec3((h4-.5)*2.6,(h5-.5)*2.3,.24);
+      sc*=1.-smoothstep(.76,.94,z/uCam.z);
+      if(sc<.005){ cull(); return; }
+    }
+    mat3 R=rot(ang);
+    vec3 n=R*vec3(0.,0.,1.);
+
+    vec2 q=aPos*.5;
+    if(uPass<.5){
+      // тень на «пол»: отпечаток плитки, отнесённый от света, мягче и слабее с высотой
+      float zz=max(z,0.);
+      // у лежащих плиток и у далеко улетевших тени нет: такие квады не растеризуем вовсе
+      float sa=.34*smoothstep(.4,7.,zz)/(1.+zz/90.)*smoothstep(.0,.3,s)*(1.-smoothstep(50.,140.,zz));
+      if(sa<.004){ cull(); return; }
+      vec2 ld=normalize(tc-uLight.xy+vec2(.01));
+      float blur=1.5+min(zz,60.)*.2;
+      vec2 so=ld*min(zz,60.)*.55 + vec2(.6,1.)*zz*.12;
+      float ext=tsz*sc*.5+blur*2.;
+      vec2 p=tc+off+so+q*2.*ext;
+      vLoc=q*2.*ext/(tsz*sc);
+      vShadow=sa;
+      vGeo=vec4(tc, 1., tsz);
+      vTile=vec4(idx, blur, 0., tsz*sc);
+      gl_Position=vec4(p.x/uView.x*2.-1., 1.-p.y/uView.y*2., 0., 1.);
+      return;
+    }
+    // лицевая сторона: квадрат с запасом 2 px под сглаживание и радужную кромку
+    float side=tsz*sc;
+    vec2 lp=q*(side+4.);
+    vec3 w3=R*vec3(lp,0.);
+    vec3 P=vec3(tc+off+w3.xy, z+w3.z);
+    // перспектива из точки (uCam.xy, uCam.z) над экраном: делим на w в растеризаторе,
+    // поэтому текстура на повёрнутой плитке интерполируется без искажений
+    float wq=(uCam.z-P.z)/uCam.z;
+    vec2 ndc=vec2((uCam.x*wq+P.x-uCam.x)/uView.x*2.-wq, wq-(uCam.y*wq+P.y-uCam.y)/uView.y*2.);
+    gl_Position=vec4(ndc, clamp(-P.z/2400.,-.99,.99)*wq, wq);
+    vLoc=lp/side;
+    vT=vec4(T.rgb, person);
+    vTile=vec4(idx, h, h2, side);
+    vState=vec4(s, v, z, sig);
+    vGeo=vec4(tc, uCam.z/(uCam.z-z), tsz);
+    vN=vec3(n.x, -n.y, n.z);   // в экранных координатах ось y смотрит вниз
+    vShadow=0.;
+  }`;
+
+  const FS_TILE = FS_HEAD.replace('in vec2 vUv; out vec4 o;', 'out vec4 o;') + COMMON + `
+  uniform vec3 uLight; uniform float uLift; uniform float uSpeed; uniform float uPass;
+  in vec2 vLoc; flat in vec4 vT; flat in vec4 vTile; flat in vec4 vState; flat in vec4 vGeo; flat in vec3 vN; in float vShadow;
+  void main(){
+    if(uPass<.5){
+      // мягкая тень: скруглённый квадрат, размытый по высоте плитки
+      float side=vTile.w, blur=vTile.y;
+      float d=sdBox(vLoc*side, vec2(side*.5), min(3., side*.12));
+      float a=vShadow*(1.-smoothstep(-blur, blur, d));
+      o=vec4(0.,0.,.02, a*(1.-uFade));
+      return;
+    }
+    float s=vState.x, v=vState.y, z=vState.z, sig=vState.w;
+    float side=vTile.w, tsz=vGeo.w, h=vTile.y, h2=vTile.z, idx=vTile.x;
+    vec2 tc=vGeo.xy;
+    // плитка показывает тот кусочек кадра, под которым она лежала: при подъёме и разлёте
+    // фрагмент портрета летит вместе с ней, поэтому лица узнаются и в облаке
+    vec2 p0=tc+vLoc*side;
+    vec2 loc=vLoc*side/tsz+.5;
+    float texScale=float(textureSize(uS,0).x)/uRS.z;
+    vec2 tile=vec2(mod(idx,16.), floor(idx/16.));
+    float px=side*uDpr*vGeo.z;
+    float lod=max(0., log2(128./px));
+    vec3 X=textureLod(uAt, (tile+clamp(loc,.002,.998))/16., lod).rgb;
+    vec3 M=textureLod(uAt, (tile+.5)/16., 7.).rgb;
+    vec4 Pl=people(p0, log2(tsz*texScale/5.));
+    float person=vT.a;
+    float dl=lum(X-M);
+    vec3 face=clamp(mix(vT.rgb, Pl.rgb, .86) * (1.+dl*.9) + (X-M)*.08, 0., 1.);
+    // при разлёте кусочки сайтов проступают отчётливее, но цвет лица остаётся
+    float site=clamp(sig,0.,1.);
+    face=mix(face, clamp(X*(lum(vT.rgb)/max(lum(M),.06)),0.,1.)*mix(vec3(1.), vT.rgb/max(lum(vT.rgb),.05), .55), site*.38);
+    vec3 bg=X*(.16+.24*h2+.5*site) + vec3(.012,.013,.017);
+    vec3 col=mix(bg, face, person);
+    vec4 w=wordAt(p0);
+    col=mix(col, vec3(.86,.88,.94), w.y*.85*(1.-person));
+
+    // свет: точечный источник над курсором. Меняется только относительно ровной плитки,
+    // поэтому лежащие плитки выглядят как раньше, а наклонённые светлеют к свету и темнеют от него
+    vec3 Ld=normalize(vec3(uLight.xy-p0, uLight.z));
+    vec3 n=normalize(vN);
+    float lam=dot(n,Ld)-Ld.z;
+    col*=1.+lam*1.15;
+    vec3 Hh=normalize(Ld+vec3(0.,0.,1.));
+    float spec=pow(max(dot(n,Hh),0.),90.)*(.05+.25*clamp(z/12.,0.,1.));
+    col+=spec*vec3(1.,.98,.95);
+
+    // контактная тень: если мембрана рядом (со стороны света) выше этой плитки, на неё ложится полутень
+    vec2 l2=normalize(uLight.xy-p0+vec2(.01));
+    float hN=textureLod(uMask, vec2((p0.x+l2.x*7.)/uView.x, 1.-(p0.y+l2.y*7.)/uView.y), 0.).g*uLift;
+    col*=1.-.22*clamp((hN-z)/5.,0.,1.)*(1.-site);
+
+    // форма: скруглённый квадрат со швом в 1 px
+    float g=.5/uDpr+.25;
+    float d=sdBox(vLoc*side, vec2(.5*side-g), min(3., side*.12));
+    float inside=clamp(.5-d*uDpr*vGeo.z, 0., 1.);
+    if(inside<.004) discard;   // прозрачный запас вокруг плитки не должен закрывать соседей в буфере глубины
+    // кромка: радужный перелив у растущих плиток (как раньше) и тонкая хроматическая
+    // фаска у поднятых — с той стороны, что обращена к свету; сильнее при быстром курсоре
+    float edge=exp(-abs(d)*uDpr*.9)*4.*s*(1.-s);
+    vec3 iri=film(h*.7 + v*.9 + uTime*.07 + p0.x/uView.x*.35);
+    col+=iri*edge*.32;
+    vec2 en=normalize(vLoc+vec2(1e-4));
+    float facing=clamp(dot(en, l2)*.8+.2,0.,1.);
+    float rim=exp(-abs(d+.6)*uDpr*1.1)*facing*clamp(z/10.,0.,1.2)*(.18+.5*uSpeed);
+    col+=film(h*1.3+en.x*.25+en.y*.15+uTime*.05)*rim*.42;
+    col*=1.-uFade;
+    col+=(hash(p0+fract(uTime*7.))-.5)*.018;
+    o=vec4(col, inside);
   }`;
 
   // уменьшенная копия маски для подписей
@@ -265,9 +489,9 @@
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.error(gl.getShaderInfoLog(s)); throw new Error('shader'); }
     return s;
   }
-  function program(fs) {
+  function program(fs, vs = VS) {
     const p = gl.createProgram();
-    gl.attachShader(p, shader(gl.VERTEX_SHADER, VS)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+    gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
     gl.bindAttribLocation(p, 0, 'aPos'); gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(p)); throw new Error('link'); }
     const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
@@ -275,7 +499,7 @@
     return { p, u };
   }
   let P;
-  try { P = { mask: program(FS_MASK), scene: program(FS_SCENE), down: program(FS_DOWN) }; }
+  try { P = { sim: program(FS_SIM), sizes: program(FS_SIZES), bg: program(FS_BG), tile: program(FS_TILE, VS_TILE), down: program(FS_DOWN) }; }
   catch (e) { root.classList.add('no-gl'); finishLoaderStatic(); return; }
 
   const vbo = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -286,7 +510,8 @@
   function makeTex(w, h, opts = {}) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
     const f = opts.float && floatFB;
-    gl.texImage2D(gl.TEXTURE_2D, 0, f ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, f ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+    if (opts.rgba) gl.texImage2D(gl.TEXTURE_2D, 0, f ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, f ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+    else gl.texImage2D(gl.TEXTURE_2D, 0, f ? gl.R16F : opts.red ? gl.R8 : gl.RGBA8, w, h, 0, f || opts.red ? gl.RED : gl.RGBA, f ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     return t;
@@ -296,6 +521,24 @@
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return { tex, fb, w, h };
+  }
+  // буфер поля: две текстуры (MRT), см. FS_SIM
+  function makeField(w, h) {
+    const tex = makeTex(w, h, { float: true, rgba: true }), tex1 = makeTex(w, h, { float: true, rgba: true });
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, tex1, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { tex, tex1, fb, w, h };
+  }
+  function disposeFB(target) {
+    if (!target) return;
+    gl.deleteFramebuffer(target.fb);
+    gl.deleteTexture(target.tex);
+    if (target.tex1) gl.deleteTexture(target.tex1);
   }
   function imgTex(img) {
     const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -307,9 +550,9 @@
     return t;
   }
 
-  let W = 0, H = 0, DPR = 1, quality = 1, mask = [null, null], down = null, maskW = 0, maskH = 0;
+  let W = 0, H = 0, DPR = 1, mask = [null, null], down = null, maskW = 0, maskH = 0;
   const DW = 48, DH = 30; const downPx = new Uint8Array(DW * DH * 4);
-  let texS, texB, texW, texA, wordCanvas;
+  let sizes, sizesKey, texS, texB, texW, texA, wordCanvas;
 
   // ---------- Раскладка ----------
   const L = { S: [0, 0, 0, 0], B: [0, 0, 0, 0], Wd: [0, 0, 0, 0], baseS: null, baseB: null, mobile: false, cell: 18 };
@@ -327,6 +570,12 @@
     L.F = F; L.eyeY = eyeY;
     // ячейка: на лице помещается ~19 плиток по ширине
     L.cell = Math.round(clamp(wS * 0.43 / 19, 10, 22));
+    const cols = Math.ceil(W / (2 * L.cell)) + 1, rows = Math.ceil(H / (2 * L.cell)) + 1;
+    if (!sizes || sizes.w !== cols || sizes.h !== rows) {
+      disposeFB(sizes);
+      sizes = makeFB(cols, rows, { red: true });
+    }
+    sizesKey = null;
     buildWord(land);
   }
 
@@ -391,7 +640,7 @@
 
   let mob = false;
   function setCanvasSize() {
-    const d = DPR * quality;
+    const d = DPR;
     const cw = Math.round(W * d), ch = Math.round(H * d);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   }
@@ -404,8 +653,8 @@
     const mw = Math.max(120, Math.round(W / 4)), mh = Math.max(80, Math.round(H / 4));
     if (mw !== maskW || mh !== maskH) {
       maskW = mw; maskH = mh;
-      mask = [makeFB(mw, mh, { float: true }), makeFB(mw, mh, { float: true })];
-      for (const m of mask) { gl.bindFramebuffer(gl.FRAMEBUFFER, m.fb); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+      mask.forEach(disposeFB);
+      mask = [makeField(mw, mh), makeField(mw, mh)];
       if (!down) down = makeFB(DW, DH, {});
     }
     if (fontsReady) layout();
@@ -413,7 +662,7 @@
   }
 
   // ---------- Ввод ----------
-  const ptr = { x: -9999, y: -9999, px: -9999, py: -9999, has: false, lastMove: -1e9, down: false, inside: false, touched: false };
+  const ptr = { x: -9999, y: -9999, px: -9999, py: -9999, has: false, lastMove: -1e9, down: false, inside: false, touched: false, downAt: 0, bx: 0, by: 0 };
   const ghost = { t: 0, until: 0 };
   let touch = false;
   const cursorEl = $('#cursor'), curL = $('#cur-l');
@@ -423,48 +672,66 @@
     const [x, y] = localPos(e);
     if (!ptr.has) { ptr.px = x; ptr.py = y; }
     ptr.x = x; ptr.y = y; ptr.has = true; ptr.inside = true; ptr.lastMove = now; ptr.touched = true;
+    simUntil = now + 2.5;
     // курсор ведёт js/cursor.js
     wake();
   }, { passive: true });
   stage.addEventListener('pointerleave', () => { ptr.inside = false; wake(); });
   stage.addEventListener('pointerdown', (e) => {
     const [x, y] = localPos(e); ptr.x = ptr.px = x; ptr.y = ptr.py = y; ptr.has = true; ptr.lastMove = now; ptr.touched = true;
-    if (e.pointerType !== 'touch') { ptr.down = true; cursorEl.classList.add('down'); }
+    // зажатая кнопка: точка, от которой мозаика разлетается в облако (на телефоне не мешаем прокрутке)
+    if (e.pointerType !== 'touch') { ptr.down = true; ptr.downAt = now; ptr.bx = x; ptr.by = y; cursorEl.classList.add('down'); }
+    simUntil = now + 3;
     wake();
   });
-  window.addEventListener('pointerup', () => { ptr.down = false; cursorEl.classList.remove('down'); wake(); });
+  window.addEventListener('pointerup', () => { if (ptr.down) simUntil = now + 3; ptr.down = false; cursorEl.classList.remove('down'); wake(); });
   window.addEventListener('blur', () => { ptr.down = false; });
 
   // ---------- Состояние ----------
-  const st = { wordIn: 0, introDone: false, all: 0, allMode: 1, hold: 0, scroll: 0, scrollS: 0, par: [0, 0], sun: [0, 0], cover: 0 };
-  let now = 0, last = performance.now(), frame = 0, cur = 0, fontsReady = false, running = false, dirty = 2;
+  const st = { wordIn: 0, introDone: false, all: 0, allMode: 1, hold: 0, scroll: 0, scrollS: 0, par: [0, 0], sun: [0, 0], cover: 0,
+    cam: [0, 0], speed: 0, push: 0 };
+  let now = 0, last = performance.now(), frame = 0, cur = 0, fontsReady = false, running = false, dirty = 2, simUntil = 0;
   function wake() { dirty = Math.max(dirty, 1); }
 
-  // ---------- Загрузка ----------
+  // ---------- Загрузка (js/preload.js) ----------
+  // Счётчик — доля готовых обязательных задач; задержек «для красоты» нет, у каждой задачи таймаут.
   const ldN = $('#ld-n');
+  const PL = window.REBIS_PRELOAD;
   const loadState = { p: 0, shown: 0 };
-  function loadImg(src, w) {
-    return new Promise((res, rej) => { const i = new Image(); i.decoding = 'async'; i.onload = () => { loadState.p += w; res(i); }; i.onerror = rej; i.src = src; });
-  }
-  const tLoad = performance.now();
+  const net = PL.pool(4);
+  // картинки первого экрана (дальние браузер догрузит сам, когда до них дойдёт прокрутка)
+  const firstScreen = [...document.images].filter((im) => {
+    if (!(im.currentSrc || im.src) || im.loading === 'lazy') return false;
+    const r = im.getBoundingClientRect();
+    return r.width > 0 && r.top < innerHeight * 1.2;
+  });
+  const tasks = [
+    { weight: 3, required: true, timeout: 20000, run: () => PL.image('img/sergey.webp', net) },
+    { weight: 3, required: true, timeout: 20000, run: () => PL.image('img/bogdan.webp', net) },
+    { weight: 3, required: true, timeout: 20000, run: () => PL.image('img/atlas.webp', net) },
+    { weight: 1.5, timeout: 10000, run: () => document.fonts.load('400 100px "Bodoni Moda"', 'REBIS').then(() => document.fonts.ready) },
+    ...firstScreen.map((im) => ({ weight: 0.5, timeout: 6000, run: () => im.decode() })),
+    // модули: шейдеры собраны, первый кейс смонтирован и т. п.
+    ...window.PENUMBRA_UI.preparation.splice(0).map((p) => ({ weight: 1, timeout: 10000, run: () => p }))
+  ];
+  window.PENUMBRA_UI.heroStarted = true;
   (function tick() {
     if (loadState.done) return;
-    const minT = clamp((performance.now() - tLoad) / 1100, 0, 1);
-    const target = Math.min(loadState.p + 0.1, 1) * 100;
-    loadState.shown = Math.min(lerp(loadState.shown, target, 0.12), minT * 100);
+    const target = loadState.ready ? 100 : loadState.p * 100;
+    // число только догоняет реальный прогресс (сглаживание на 3–4 кадра), вперёд не убегает
+    loadState.shown = Math.min(target, lerp(loadState.shown, target, 0.3) + 0.2);
     ldN.textContent = Math.round(loadState.shown);
     const on = Math.round(loadState.shown / 100 * ldTiles.length);
     for (let i = 0; i < ldTiles.length; i++) ldTiles[i].classList.toggle('on', i < on);
     requestAnimationFrame(tick);
   })();
 
-  Promise.all([
-    loadImg('img/sergey.webp', 0.3), loadImg('img/bogdan.webp', 0.3), loadImg('img/atlas.webp', 0.25),
-    document.fonts.load('400 100px "Bodoni Moda"', 'REBIS').then(() => document.fonts.ready).then(() => { loadState.p += 0.15; })
-  ]).then(([s, b, a]) => {
+  // Без портретов и атласа мозаику не собрать — тогда статичная версия первого экрана.
+  PL.prepare(tasks, (p) => { loadState.p = p; }).then(([s, b, a]) => {
     texS = imgTex(s); texB = imgTex(b); texA = imgTex(a);
     fontsReady = true;
     resize();
+    loadState.ready = true;
     return new Promise((r) => { (function w() { if (loadState.shown > 99.4) r(); else requestAnimationFrame(w); })(); });
   }).then(startIntro).catch((e) => { console.error(e); root.classList.add('no-gl'); finishLoaderStatic(); });
 
@@ -523,6 +790,7 @@
     return true;
   }
 
+  const introLabels = document.querySelectorAll('[data-in]');
   const hintA = $('#hint-a'), hintB = $('#hint-b');
   let usedHold = false, painted = 0;
 
@@ -532,21 +800,14 @@
     return [ex - base.fx * w, ey - base.fy * h, w, h];
   }
 
-  // подстройка разрешения под скорость устройства
-  const perf = { acc: 0, n: 0 };
-  function adapt(dt) {
-    perf.acc += dt; perf.n++;
-    if (perf.n < 40) return;
-    const avg = perf.acc / perf.n; perf.acc = 0; perf.n = 0;
-    const minQ = clamp(.8 / DPR, .55, 1);
-    if (avg > 1 / 48 && quality > minQ) { quality = Math.max(minQ, quality * 0.85); setCanvasSize(); }
-    else if (avg < 1 / 58 && quality < 1) { quality = Math.min(1, quality * 1.08); setCanvasSize(); }
-  }
-
   let heroHeight = heroEl.offsetHeight;
   addEventListener('resize', () => { heroHeight = heroEl.offsetHeight; });
-  let lastDraw = 0;
+
   function loop(t) {
+    if (st.introDone && (scrollY > heroHeight + 10 || window.PENUMBRA_UI.paused)) {
+      running = false;
+      return;
+    }
     requestAnimationFrame(loop);
     now = t / 1000;
     const dtRaw = (t - last) / 1000; last = t;
@@ -554,8 +815,6 @@
     if (!texS) return;
     pollRead();
 
-    // за пределами первого экрана не рисуем
-    if (st.introDone && scrollY > heroHeight + 10) return;
     const hr = heroEl.getBoundingClientRect();
     heroHeight = hr.height;
 
@@ -586,18 +845,17 @@
     st.sun[1] = lerp(st.sun[1] || sunT[1], sunT[1], 1 - Math.pow(0.03, dt));
 
     const hOld = st.hold;
-    st.hold = lerp(st.hold, ptr.down && st.introDone ? 1 : 0, 1 - Math.pow(ptr.down ? 0.25 : 0.06, dt));
+    // после отпускания мозаика гаснет медленнее, чем пружины возвращают плитки: видно, как облако собирается
+    st.hold = lerp(st.hold, ptr.down && st.introDone ? 1 : 0, 1 - Math.pow(ptr.down ? 0.25 : 0.35, dt));
     if (st.hold < 1e-3 && !ptr.down) st.hold = 0;
     if (ptr.down) usedHold = true;
 
     const moving = (ptr.has && idle < 0.4) || ghostOn;
     // рисуем, только если что-то меняется
     const busy = !st.introDone || st.wordIn < 1 || moving || ptr.down || st.hold > 0 || Math.abs(st.hold - hOld) > 1e-4 ||
-      Math.abs(sOld - st.scrollS) > 1e-5 || Math.abs(pOld - st.par[0] - st.par[1]) > 2e-4 || st.cover > 0.0015 || dirty > 0;
-    if (!busy) { perf.acc = 0; perf.n = 0; return; }
+      Math.abs(sOld - st.scrollS) > 1e-5 || Math.abs(pOld - st.par[0] - st.par[1]) > 2e-4 || (sp <= .05 && st.cover > 0.0015) || now < simUntil || dirty > 0;
+    if (!busy) return;
     if (dirty > 0) dirty--;
-    if (t - lastDraw < 150) adapt(dt);
-    lastDraw = t;
     frame++;
 
     const spreadK = smooth(0.0, 0.75, sp);
@@ -625,18 +883,39 @@
     const fk = Math.min(dt, 0.05) * 60;
     const decay = Math.pow(moving ? 0.996 : 0.985, fk), sub = (moving ? 0.0015 : 0.012) * fk;
 
-    const src = mask[cur], dst = mask[1 - cur];
-    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, dst.w, dst.h);
-    gl.useProgram(P.mask.p); const um = P.mask.u;
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(um.uPrev, 0);
+    // ---- поле: след, мембрана под плитками, разлёт ----
     const toUv = (q) => [q[0] / W, 1 - q[1] / H];
     const a = A ? toUv(A) : [-9, -9], b = B ? toUv(B) : [-9, -9];
+    // горб под курсором: выше при быстром движении; подсказывающий курсор поднимает плитки слабее
+    const sp0 = ptr.has && idle < 0.12 ? Math.hypot(ptr.x - (st.lx ?? ptr.x), ptr.y - (st.ly ?? ptr.y)) / Math.max(dt, 1 / 240) : 0;
+    st.lx = ptr.x; st.ly = ptr.y;
+    st.speed = lerp(st.speed, clamp(sp0 / 2200, 0, 1), 1 - Math.pow(0.02, dt));
+    const hoverOn = st.introDone && ((ptr.has && ptr.inside && !touch) || ghostOn);
+    st.push = lerp(st.push, hoverOn ? 0.55 + 0.45 * st.speed : 0, 1 - Math.pow(0.004, dt));
+    const pushAt = ptr.has && ptr.inside ? toUv([ptr.x, ptr.y]) : (ghostOn ? toUv([ax, ay]) : [-9, -9]);
+    const pressT = ptr.down ? now - ptr.downAt : 0;
+    const pressUv = toUv([ptr.bx, ptr.by]);
+    const steps = clamp(Math.ceil(dt * 60 - 0.001), 1, 3);
+    gl.useProgram(P.sim.p); const um = P.sim.u;
     gl.uniform2f(um.uA, a[0], a[1]); gl.uniform2f(um.uB, b[0], b[1]);
     gl.uniform1f(um.uRad, rad / H); gl.uniform1f(um.uStr, str);
     gl.uniform1f(um.uDecay, decay); gl.uniform1f(um.uSub, sub);
     gl.uniform1f(um.uAspect, W / H); gl.uniform1f(um.uTime, now);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    cur = 1 - cur;
+    gl.uniform4f(um.uPush, pushAt[0], pushAt[1], (L.mobile ? 70 : 105) / H, st.push);
+    gl.uniform4f(um.uPress, pressUv[0], pressUv[1], Math.max(0, pressT - 0.1) * 1.6, ptr.down && st.introDone ? 1 : 0);
+    gl.uniform1f(um.uDent, ptr.down && pressT < 0.16 ? 1.1 : 0);
+    gl.uniform1f(um.uDt, Math.min(dt / steps, 1 / 60)); gl.uniform1f(um.uSimOn, floatFB ? 1 : 0);
+    gl.uniform1i(um.uPrev, 0); gl.uniform1i(um.uPrev1, 6);
+    for (let i = 0; i < steps; i++) {
+      const src = mask[cur], dst = mask[1 - cur];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fb); gl.viewport(0, 0, dst.w, dst.h);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, src.tex);
+      gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, src.tex1);
+      gl.uniform1f(um.uStep, i);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      cur = 1 - cur;
+    }
+    gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D, null);
 
     const diag = Math.hypot(W, H);
     const holdR = Math.pow(st.hold, 1.6) * diag * 1.15;
@@ -646,25 +925,69 @@
     const fade = smooth(0.82, 1, sp) * 0.92;
 
     // ---- сцена ----
+    // При неподвижных портретах карта остаётся валидной даже при изменении маски.
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texS);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texB);
+    if (!sizesKey || sizesKey.x !== st.par[0] || sizesKey.y !== st.par[1] || sizesKey.k !== spreadK) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sizes.fb);
+      gl.viewport(0, 0, sizes.w, sizes.h);
+      gl.useProgram(P.sizes.p);
+      const us = P.sizes.u;
+      gl.uniform1i(us.uS, 1); gl.uniform1i(us.uB, 2);
+      gl.uniform2f(us.uView, W, H); gl.uniform1f(us.uCell, L.cell);
+      gl.uniform4f(us.uEye, ...L.eye);
+      gl.uniform4f(us.uRS, ...L.S); gl.uniform4f(us.uRB, ...L.B);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      sizesKey = { x: st.par[0], y: st.par[1], k: spreadK };
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.useProgram(P.scene.p); const u = P.scene.u;
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, mask[cur].tex); gl.uniform1i(u.uMask, 0);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texS); gl.uniform1i(u.uS, 1);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texB); gl.uniform1i(u.uB, 2);
-    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texW); gl.uniform1i(u.uW, 3);
-    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, texA); gl.uniform1i(u.uAt, 4);
-    gl.uniform2f(u.uView, W, H); gl.uniform1f(u.uDpr, canvas.width / W); gl.uniform1f(u.uTime, now);
-    gl.uniform4f(u.uEye, ...L.eye); gl.uniform4f(u.uRS, ...L.S); gl.uniform4f(u.uRB, ...L.B); gl.uniform4f(u.uRW, ...L.Wd);
-    gl.uniform2f(u.uSun, st.sun[0], st.sun[1]);
-    gl.uniform3f(u.uHold, ptr.x, ptr.y, holdR);
-    gl.uniform2f(u.uAll, all, mode);
-    gl.uniform1f(u.uCell, L.cell);
-    gl.uniform1f(u.uWordIn, st.wordIn);
-    gl.uniform1f(u.uFade, fade);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, mask[cur].tex);
+    gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, sizes.tex);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texW);
+    gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, texA);
+    const common = (u) => {
+      gl.uniform1i(u.uMask, 0); gl.uniform1i(u.uS, 1); gl.uniform1i(u.uB, 2); gl.uniform1i(u.uW, 3); gl.uniform1i(u.uAt, 4); gl.uniform1i(u.uSizes, 5);
+      gl.uniform2f(u.uView, W, H); gl.uniform1f(u.uDpr, canvas.width / W); gl.uniform1f(u.uTime, now);
+      gl.uniform4f(u.uEye, ...L.eye); gl.uniform4f(u.uRS, ...L.S); gl.uniform4f(u.uRB, ...L.B); gl.uniform4f(u.uRW, ...L.Wd);
+      gl.uniform2f(u.uSun, st.sun[0], st.sun[1]);
+      gl.uniform3f(u.uHold, ptr.x, ptr.y, holdR);
+      gl.uniform2f(u.uAll, all, mode);
+      gl.uniform1f(u.uCell, L.cell);
+      gl.uniform1f(u.uWordIn, st.wordIn);
+      gl.uniform1f(u.uFade, fade);
+    };
+    // 1) бумага, слово, портреты и тёмный шов под проявленными плитками
+    gl.useProgram(P.bg.p); common(P.bg.u);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    // 2) плитки инстансами: сначала мягкие тени на «пол», затем лицевые стороны с буфером глубины
+    const ut = P.tile.u;
+    gl.useProgram(P.tile.p); common(ut);
+    const camT = ptr.has && ptr.inside ? [ptr.x, ptr.y] : [W * 0.5, H * 0.45];
+    st.cam[0] = lerp(st.cam[0] || camT[0], camT[0], 1 - Math.pow(0.05, dt));
+    st.cam[1] = lerp(st.cam[1] || camT[1], camT[1], 1 - Math.pow(0.05, dt));
+    gl.uniform2i(ut.uGrid, sizes.w * 2, sizes.h * 2);
+    gl.uniform3f(ut.uCam, st.cam[0], st.cam[1], 1400);
+    gl.uniform3f(ut.uLight, st.sun[0], st.sun[1], 220);
+    gl.uniform4f(ut.uBurst, ptr.bx, ptr.by, st.cam[0] - ptr.bx, st.cam[1] - ptr.by);
+    const flight = smooth(.18, .99, sp);
+    gl.uniform1f(ut.uFlight, flight);
+    gl.uniform1f(ut.uLift, L.mobile ? 9 : 12);
+    gl.uniform1f(ut.uSpeed, st.speed);
+    const n = sizes.w * 2 * sizes.h * 2;
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    // Even the lowest tile clears the shadow cutoff at this depth.
+    if (flight < .45) {
+      gl.uniform1f(ut.uPass, 0);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+    }
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    gl.uniform1f(ut.uPass, 1);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
 
     // ---- маленькая маска: подписи и «спит ли сцена» ----
-    if (!fence && frame % 5 === 0) {
+    if (!fence && sp <= .05 && frame % 5 === 0) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, down.fb); gl.viewport(0, 0, DW, DH);
       gl.useProgram(P.down.p); const ud = P.down.u;
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, mask[cur].tex); gl.uniform1i(ud.uMask, 0);
@@ -699,16 +1022,27 @@
       tg.txt.style.textAlign = dir < 0 ? 'right' : 'left';
     }
 
+    if (st.introDone && (sp !== sOld || dirty > 0)) {
+      const opacity = (1 - smooth(.05,.35,sp)).toFixed(3);
+      introLabels.forEach(el => { if (el.style.opacity !== opacity) el.style.opacity = opacity; });
+    }
     if (frame % 10 === 0) {
       hintA.style.opacity = painted > 900 ? '.45' : '1';
       hintB.style.opacity = usedHold ? '0' : (painted > 600 ? '.9' : '.6');
       curL.style.opacity = painted > 400 || sp > 0.02 ? '0' : '1';
-      const fadeUi = 1 - smooth(0.05, 0.35, sp);
-      if (st.introDone) document.querySelectorAll('[data-in]').forEach((el) => { el.style.opacity = fadeUi.toFixed(3); });
     }
   }
 
-  window.addEventListener('resize', () => { resize(); });
-  window.addEventListener('scroll', wake, { passive: true });
+  function resume() {
+    if (scrollY > heroHeight + 10) return;
+    wake();
+    if (!running && st.introDone) {
+      running = true;
+      requestAnimationFrame(loop);
+    }
+  }
+  window.addEventListener('resize', () => { resize(); resume(); });
+  document.addEventListener('rebis:visibility', () => { if (!window.PENUMBRA_UI.paused) resume(); });
+  window.addEventListener('scroll', resume, { passive: true });
   resize();
 })();

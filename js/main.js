@@ -36,8 +36,13 @@
     lenis.on('scroll', ScrollTrigger.update);
     gsap.ticker.add((t) => lenis.raf(t * 1000));
     gsap.ticker.lagSmoothing(0);
-    // страховка: если первый экран не сообщил о готовности
-    setTimeout(() => lenis.start(), 9000);
+    // Статический режим при сбое загрузки скрипта первого экрана.
+    window.addEventListener('load', () => {
+      if (!root.classList.contains('no-gl') && !window.PENUMBRA_UI.heroStarted) {
+        root.classList.add('no-gl', 'no-loader');
+        lenis.start();
+      }
+    }, { once: true });
   }
   // шапка прячется, когда листают вниз, и возвращается при движении вверх
   const nav = $('.nav');
@@ -52,7 +57,7 @@
   document.addEventListener('penumbra:ready', () => { if (lenis) lenis.start(); ScrollTrigger.refresh(); });
 
   function goTo(target) {
-    if (lenis) lenis.scrollTo(target, { duration: 1.8, easing: (t) => 1 - Math.pow(1 - t, 4) });
+    if (lenis) lenis.scrollTo(target, { userData: { skipPreviews: true }, duration: 1.8, easing: (t) => 1 - Math.pow(1 - t, 4) });
     else if (typeof target === 'number') scrollTo(0, target); else target.scrollIntoView();
   }
   document.addEventListener('click', (e) => {
@@ -80,92 +85,262 @@
   if (wiAll) wiAll.textContent = C.cases.length;
 
   // ---------- Окно с живым сайтом ----------
-  const live = $('#live'), liveIn = $('.live-in'), liveFrame = $('#live-frame');
-  let liveOpen = false, lastFocus = null;
-  function openLive(c, y = 0) {
+  // Окно раскрывается из того места, где работа была на странице (from — элемент или DOMRect), и при
+  // закрытии сворачивается туда же, если источник ещё виден.
+  // Сайты работ живут в том же потоке, что и страница: запуск сайта (разбор, скрипты, раскладка) — это
+  // сотни миллисекунд, в которые не идут ни прокрутка, ни анимация. Поэтому запуск никогда не попадает
+  // на полёт окна:
+  //  • глава кейса (js/dive.js) одалживает окну уже запущенный сайт: кадр переезжает в окно без перезагрузки
+  //    (Element.moveBefore) и растёт из окна главы. Сайт в главе свёрстан ровно под размер этого окна
+  //    (пропорция --live-ar), поэтому меняется только масштаб — без новой раскладки и без второго запуска;
+  //  • где одалживать нечего (все работы, браузер без moveBefore), во время полёта в окне снимок первого экрана,
+  //    а сайт запускается, когда окно уже стоит, и проявляется поверх снимка.
+  const live = $('#live'), liveIn = $('.live-in'), liveFrame = $('#live-frame'), liveBar = $('.live-bar');
+  const poster = document.createElement('img');
+  poster.className = 'live-poster';
+  poster.alt = '';
+  poster.hidden = true;
+  liveIn.append(poster);
+  const canLend = 'moveBefore' in Element.prototype;
+  const liveSize = { w: 0, h: 0, bar: 52 };
+  let liveOpen = false, lastFocus = null, liveFrom = null, lent = null, flight = null, liveCase = null;
+
+  // размер области сайта в окне; окна глав берут ту же пропорцию (css/dive.css)
+  function measureLive() {
+    const shut = live.hidden;
+    if (shut) { live.style.visibility = 'hidden'; live.hidden = false; }
+    liveSize.bar = liveBar.offsetHeight;
+    liveSize.w = liveIn.clientWidth;
+    liveSize.h = liveIn.clientHeight - liveSize.bar;
+    if (shut) { live.hidden = true; live.style.visibility = ''; }
+    if (liveSize.w > 0 && liveSize.h > 0) root.style.setProperty('--live-ar', (liveSize.w / liveSize.h).toFixed(4));
+    if (lent) Object.assign(lent.frame.style, { width: liveSize.w + 'px', height: liveSize.h + 'px' });
+  }
+  measureLive();
+  addEventListener('resize', measureLive);
+
+  const rectOf = (from) => {
+    const r = from && (from.getBoundingClientRect ? from.getBoundingClientRect() : from);
+    return r && r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight ? r : null;
+  };
+  const escHooked = new WeakSet();
+  function hookEsc(frame) {
+    try {
+      const w = frame.contentWindow;
+      if (!w || escHooked.has(w)) return;
+      escHooked.add(w);
+      // фокус может уйти внутрь сайта — Esc закрывает окно и оттуда (сайты наши, тот же источник)
+      w.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLive(); });
+    } catch (e) { /* другой источник */ }
+  }
+  // Полёт: рамка окна (clip-path) идёт от прямоугольника источника rs к полному окну, содержимое el
+  // (кадр сайта или снимок) — от прямоугольника rv к своей области, только сдвиг и масштаб.
+  // t: 0 — у источника, 1 — окно раскрыто. step(t) — добавка на каждом шаге.
+  function fly(rs, rv, el, from, to, duration, ease, step, done) {
+    const b = liveIn.getBoundingClientRect(), W = liveSize.w, H = liveSize.h;
+    const s0 = Math.max(rv.width / W, rv.height / H);
+    const x0 = rv.left + (rv.width - W * s0) / 2 - b.left, y0 = rv.top + (rv.height - H * s0) / 2 - b.top - liveSize.bar;
+    const c0 = [rs.top - b.top, b.right - rs.right, b.bottom - rs.bottom, rs.left - b.left].map((v) => Math.max(0, v));
+    const R = parseFloat(getComputedStyle(liveIn).borderTopLeftRadius) || 0;
+    const p = { t: from };
+    const set = () => {
+      const t = p.t, u = 1 - t, s = s0 + (1 - s0) * t;
+      liveIn.style.clipPath = `inset(${(c0[0] * u).toFixed(1)}px ${(c0[1] * u).toFixed(1)}px ${(c0[2] * u).toFixed(1)}px ${(c0[3] * u).toFixed(1)}px round ${(10 * u + R * t).toFixed(1)}px)`;
+      el.style.transform = `translate3d(${(x0 * u).toFixed(2)}px,${(y0 * u).toFixed(2)}px,0) scale(${s.toFixed(5)})`;
+      liveBar.style.transform = `translate3d(0,${(y0 * u).toFixed(2)}px,0)`;
+      if (step) step(t);
+    };
+    set();
+    flight = gsap.to(p, { t: to, duration, ease, onUpdate: set, onComplete: () => { flight = null; done(); } });
+  }
+  function settleFlight() {
+    if (flight) { flight.kill(); flight = null; }
+    gsap.killTweensOf([liveIn, live, poster]);
+    liveIn.style.clipPath = '';
+    liveBar.style.transform = '';
+  }
+  // снимок первого экрана: на телефоне — мобильная версия, если она есть
+  const posterSrc = (c) => (innerWidth / innerHeight < 1 && c.featured ? `img/cases/full/${c.slug}-m.webp` : `img/cases/${c.slug}.webp`);
+  function boot(c, y) {
+    liveFrame.title = `Сайт ${c.title}`;
+    liveFrame.onload = () => {
+      hookEsc(liveFrame);
+      let doc = null;
+      try {
+        const w = liveFrame.contentWindow;
+        w.scrollTo({ top: y, behavior: 'instant' });
+        doc = w.document;
+      } catch (e) { /* другой источник */ }
+      // снимок уходит, когда у сайта готовы шрифты: без вспышки запасного шрифта
+      const reveal = () => { if (liveCase === c && liveOpen) gsap.to(poster, { opacity: 0, duration: 0.45, onComplete: () => { poster.hidden = true; } }); };
+      if (doc && doc.fonts) doc.fonts.ready.then(reveal); else reveal();
+    };
+    liveFrame.src = c.path;
+  }
+
+  function openLive(c, y = 0, from = null, lend = null) {
     if (liveOpen) return;
-    liveOpen = true; lastFocus = document.activeElement;
+    liveOpen = true; lastFocus = document.activeElement; liveFrom = from; liveCase = c;
+    dispatchEvent(new CustomEvent('rebis:sound', { detail: 'whoosh' }));
     $('#live-t').textContent = c.title;
     $('#live-f').textContent = `${c.field}, ${c.city}`;
     $('#live-ext').href = c.path;
-    liveFrame.title = `Сайт ${c.title}`;
-    liveFrame.onload = () => { try { liveFrame.contentWindow.scrollTo({ top: y, behavior: 'instant' }); } catch (e) { /* другой домен */ } };
-    liveFrame.src = c.path;
+    settleFlight();
+    const source = lend ? lend.screen : from;
+    const r = rectOf(source);
+    const frame = lend && lend.frame;
+    // одалживаем, только если кадр главы уже свёрстан под размер окна
+    const fits = frame && Math.abs(frame.offsetWidth - liveSize.w) < 2 && Math.abs(frame.offsetHeight - liveSize.h) < 2;
+    const rv = r && (frame ? rectOf(frame) : r);
+    lent = canLend && frame && lend.ready && fits && rv ? lend : null;
     live.hidden = false;
+    root.classList.add('is-live');
     if (lenis) lenis.stop();
     root.style.overflow = 'hidden';
-    gsap.fromTo(liveIn, { clipPath: 'inset(8% 6% 8% 6% round 18px)', opacity: 0.2 }, { clipPath: 'inset(0% 0% 0% 0% round 18px)', opacity: 1, duration: 1, ease: 'expo.out' });
     gsap.fromTo(live, { backgroundColor: 'rgba(0,0,0,0)' }, { backgroundColor: 'rgba(0,0,0,.72)', duration: 0.6 });
     $('#live-x').focus();
+    if (lent) {
+      liveFrame.hidden = true;
+      lent.take();
+      liveIn.moveBefore(frame, liveFrame);
+      frame.classList.add('live-lent');
+      frame.tabIndex = 0;
+      frame.title = `Сайт ${c.title}`;
+      hookEsc(frame);
+      fly(r, rv, frame, 0, 1, RM ? 0.2 : 1.05, 'expo.inOut', null, () => { frame.style.transform = ''; liveIn.style.clipPath = ''; liveBar.style.transform = ''; });
+      return;
+    }
+    poster.hidden = false;
+    poster.src = posterSrc(c);
+    gsap.set(poster, { opacity: 1 });
+    liveFrame.hidden = false;
+    if (r && !RM) {
+      // сайт запускается, когда окно встало (запуск занимает основной поток)
+      fly(r, r, poster, 0, 1, 1.05, 'expo.inOut', null, () => { poster.style.transform = ''; liveIn.style.clipPath = ''; liveBar.style.transform = ''; if (liveOpen && liveCase === c) boot(c, y); });
+    } else {
+      gsap.fromTo(liveIn, { opacity: RM ? 0 : 0.2 }, { opacity: 1, duration: RM ? 0.2 : 0.6, ease: 'expo.out' });
+      boot(c, y);
+    }
   }
+
   function closeLive() {
     if (!liveOpen) return;
-    liveOpen = false;
-    gsap.to(liveIn, { clipPath: 'inset(6% 5% 6% 5% round 18px)', opacity: 0, duration: 0.45, ease: 'power2.in', onComplete() {
-      live.hidden = true; liveFrame.src = 'about:blank'; gsap.set(liveIn, { clearProps: 'all' });
-    } });
-    if (lenis) lenis.start();
-    root.style.overflow = '';
+    liveOpen = false; liveCase = null;
+    settleFlight();
+    const L = lent; lent = null;
+    const r = rectOf(L ? L.screen : liveFrom);
+    const finish = () => {
+      if (L) {
+        L.frame.classList.remove('live-lent');
+        L.frame.tabIndex = -1;
+        L.frame.style.transform = '';
+        L.view.moveBefore(L.frame, null);
+        L.give();
+        liveFrame.hidden = false;
+      }
+      live.hidden = true;
+      root.classList.remove('is-live');
+      liveFrame.onload = null;
+      liveFrame.src = 'about:blank';
+      poster.hidden = true;
+      poster.removeAttribute('src');
+      gsap.set([liveIn, live, liveFrame, poster, liveBar], { clearProps: 'all' });
+    };
+    gsap.to(live, { backgroundColor: 'rgba(0,0,0,0)', duration: 0.7 });
+    const el = L ? L.frame : poster.hidden ? liveFrame : poster;
+    const rv = r && (L ? rectOf(L.view) : r);
+    if (rv && !RM) {
+      // сайт главы возвращается к своему месту в прокрутке за время полёта
+      let step = null;
+      if (L) {
+        try {
+          const w = L.frame.contentWindow, y0 = w.scrollY, y1 = L.targetY();
+          step = (t) => w.scrollTo({ top: Math.round(y1 + (y0 - y1) * t), behavior: 'instant' });
+        } catch (e) { step = null; }
+      }
+      fly(r, rv, el, 1, 0, 0.8, 'expo.inOut', step, () => gsap.to(liveIn, { opacity: 0, duration: 0.2, onComplete: finish }));
+    } else gsap.to(liveIn, { opacity: 0, duration: RM ? 0.2 : 0.4, ease: 'power2.in', onComplete: finish });
+    // поверх Пространства работ (js/gallery.js) страница остаётся неподвижной
+    const underExplore = root.classList.contains('is-explore');
+    if (lenis && !underExplore) lenis.start();
+    root.style.overflow = underExplore ? 'hidden' : '';
     if (lastFocus) lastFocus.focus({ preventScroll: true });
   }
+  // фокус не уходит из открытого окна: всё, что получает фокус снаружи, возвращаем на «Закрыть»
+  document.addEventListener('focusin', (e) => { if (liveOpen && !live.contains(e.target)) $('#live-x').focus(); });
   $('#live-x').addEventListener('click', closeLive);
   live.addEventListener('click', (e) => { if (e.target === live) closeLive(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') closeLive(); });
 
   // кейсы (js/dive.js) и все работы (js/names.js) открывают живой сайт через это окно
   // Не читаем геометрию скрытых разделов на каждом кадре.
-  function watchSection(section, frame) {
-    if (!window.IntersectionObserver) {
-      gsap.ticker.add(frame);
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        gsap.ticker.add(frame);
-      } else {
-        gsap.ticker.remove(frame);
-        frame();
-      }
-    }, { rootMargin: '100px 0px' });
-    observer.observe(section);
+  const scenes = new Map(), active = new Set();
+  const blocked = () => document.hidden || root.matches('.is-live, .is-explore');
+  let paused = blocked(), ticking = false;
+  function paintScenes() {
+    for (const draw of active) draw();
   }
-  window.PENUMBRA_UI = { openLive, watchSection };
+  function schedule() {
+    const run = !paused && active.size > 0;
+    if (run === ticking) return;
+    ticking = run;
+    if (run) gsap.ticker.add(paintScenes);
+    else gsap.ticker.remove(paintScenes);
+  }
+  function checkVisibility() {
+    if (paused === blocked()) return;
+    paused = !paused;
+    schedule();
+    document.dispatchEvent(new Event('rebis:visibility'));
+  }
+  document.addEventListener('visibilitychange', checkVisibility);
+  new MutationObserver(checkVisibility).observe(root, { attributes:true, attributeFilter:['class'] });
+  const visibility = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const e of entries) {
+      const group = scenes.get(e.target);
+      if (!group) continue;
+      group.visible = e.isIntersecting;
+      for (const draw of group.frames) {
+        if (group.visible) active.add(draw);
+        else if (active.delete(draw) && !paused) draw();
+      }
+    }
+    schedule();
+  });
+  function watchSection(section, frame) {
+    if (!scenes.has(section)) {
+      scenes.set(section, { visible: !visibility, frames: new Set() });
+      visibility?.observe(section);
+    }
+    const group = scenes.get(section);
+    group.frames.add(frame);
+    if (group.visible) active.add(frame);
+    schedule();
+    return () => {
+      active.delete(frame);
+      group.frames.delete(frame);
+      if (!group.frames.size) { visibility?.unobserve(section); scenes.delete(section); }
+      schedule();
+    };
+  }
+  window.PENUMBRA_UI = { openLive, watchSection, liveSize, preparation: [], get paused() { return paused; } };
 
   // ---------- Финал ----------
   const acts = $('#ct-actions');
   if (acts) {
     const ok = C.contacts.filter((c) => c.href);
     acts.innerHTML = ok.length
-      ? ok.map((c, i) => `<a class="ct-btn${i === 0 ? ' main' : ''}" href="${c.href}" target="_blank" rel="noopener">${c.label}</a>`).join('')
-      : C.contacts.map((c, i) => `<a class="ct-btn${i === 0 ? ' main' : ''}" href="#contact" data-todo>${c.label}</a>`).join('');
+      ? ok.map((c, i) => `<a class="ct-btn${i === 0 ? ' main' : ''}" href="${c.href}" target="_blank" rel="noopener"><span data-depth=".05">${c.label}</span><i class="ct-arr" aria-hidden="true" data-depth=".18">↗</i></a>`).join('')
+      : C.contacts.map((c, i) => `<a class="ct-btn${i === 0 ? ' main' : ''}" href="#contact" data-todo><span data-depth=".05">${c.label}</span><i class="ct-arr" aria-hidden="true" data-depth=".18">↗</i></a>`).join('');
     // заглушка: пока ссылок нет, кнопка честно говорит об этом
     $$('[data-todo]', acts).forEach((a) => a.addEventListener('click', (e) => {
       e.preventDefault();
       if (a.dataset.busy) return;
-      const t = a.textContent; a.dataset.busy = 1;
-      a.textContent = 'Ссылка появится совсем скоро';
-      setTimeout(() => { a.textContent = t; delete a.dataset.busy; }, 2200);
+      const span = a.querySelector('span'), t = span.textContent; a.dataset.busy = 1;
+      span.textContent = 'Ссылка появится совсем скоро';
+      setTimeout(() => { span.textContent = t; delete a.dataset.busy; }, 2200);
     }));
   }
-  // за курсором остаётся след из плиток наших работ
-  const trail = $('#ct-trail'), ct = $('.contact');
-  if (trail && ct) {
-    const pool = Array.from({ length: 18 }, () => { const e = document.createElement('i'); e.className = 'ct-t'; trail.appendChild(e); return e; });
-    let pi = 0, lx = -1e3, ly = -1e3;
-    if (!RM) ct.addEventListener('pointermove', (e) => {
-      const r = ct.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      if (Math.hypot(x - lx, y - ly) < 70) return;
-      lx = x; ly = y;
-      const t = tile(pool[pi++ % pool.length], pick());
-      gsap.killTweensOf(t);
-      gsap.set(t, { x, y, rotate: (Math.random() - 0.5) * 16 });
-      gsap.timeline()
-        .fromTo(t, { scale: 0.2, opacity: 1 }, { scale: 1, duration: 0.5, ease: 'expo.out' })
-        .to(t, { scale: 0.6, opacity: 0, duration: 0.7, ease: 'power2.in' }, 0.35);
-    });
-    if (!RM) gsap.from('.ct-word', { yPercent: 40, ease: 'none', scrollTrigger: { trigger: ct, start: 'top bottom', end: 'bottom bottom', scrub: true } });
-  }
-
   addEventListener('load', () => ScrollTrigger.refresh());
   if (document.fonts) document.fonts.ready.then(() => ScrollTrigger.refresh());
 })();

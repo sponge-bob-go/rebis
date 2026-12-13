@@ -26,8 +26,89 @@
   const travel = { morpho: 4.25, versana: 4.7, sds: 3.15, 'calypso-studio': 3.4, 'tandem-site': 4.6 };
   const letters = (t) => [...t].map((ch, i) => ch === ' ' ? ' ' : `<span style="--i:${i}">${ch}</span>`).join('');
   const total = projects.length;
+  const FX = window.REBIS_CASE_FX || {};
+
+  // Разбираем разметку без запуска приложений. У каждого проекта своя
+  // последовательная очередь, поэтому быстрый проект не ждёт медленный.
+  function localUrl(path, base) {
+    if (!path) return '';
+    const url = new URL(path, base);
+    return url.origin === location.origin && url.protocol === location.protocol ? url.href : '';
+  }
+  async function preparePicture(node, base) {
+    // Позволяем браузеру выбрать поддерживаемый формат и размер для текущего DPR.
+    const picture = document.createElement('picture');
+    const sources = node.parentElement?.matches('picture') ? node.parentElement.querySelectorAll('source') : [];
+    const image = new Image();
+    image.fetchPriority = 'low';
+    for (const original of [...sources, node]) {
+      const item = original === node ? image : document.createElement('source');
+      for (const key of ['media', 'type', 'sizes']) {
+        if (original.hasAttribute(key)) item.setAttribute(key, original.getAttribute(key));
+      }
+      const set = original.getAttribute('srcset');
+      if (set) {
+        item.srcset = set.split(',').map(candidate => {
+          const [path, width] = candidate.trim().split(/\s+/);
+          const url = localUrl(path, base);
+          return url ? [url, width].filter(Boolean).join(' ') : '';
+        }).filter(Boolean).join(', ');
+      }
+      picture.append(item);
+    }
+    const src = localUrl(node.getAttribute('src'), base);
+    if (src) image.src = src;
+    await image.decode();
+  }
+  async function warmProject(project) {
+    const base = localUrl(project.path, location.href);
+    if (!base) return;
+    const options = { priority: 'low' };
+    const response = await fetch(base, options);
+    if (!response.ok) return;
+    const template = document.createElement('template');
+    template.innerHTML = await response.text();
+    const urls = new Set();
+    const selector = 'script[src], link[rel="stylesheet"], link[rel="modulepreload"], link[rel="preload"]:not([as="image"])';
+    for (const node of template.content.querySelectorAll(selector)) {
+      const url = localUrl(node.getAttribute('src') || node.getAttribute('href'), base);
+      if (url) urls.add(url);
+    }
+    for (const url of urls) {
+      try {
+        const asset = await fetch(url, options);
+        await asset.blob();
+      } catch (error) { console.warn('Rebis preload', url, error); }
+    }
+    // только первая картинка сайта (её видно сразу при открытии); остальные сайт догрузит сам
+    const first = template.content.querySelector('img[src]');
+    if (first) {
+      try { await preparePicture(first, base); }
+      catch (error) { console.warn('Rebis image', project.slug, error); }
+    }
+  }
+  // Прогрев остальных кейсов не задерживает загрузчик: после старта страницы, в простое браузера,
+  // по два сайта одновременно (js/preload.js).
+  if (!reduced && location.protocol !== 'file:' && !navigator.connection?.saveData && window.REBIS_PRELOAD) {
+    const warm = window.REBIS_PRELOAD.pool(2);
+    document.addEventListener('penumbra:ready', () => window.REBIS_PRELOAD.idle(() => {
+      for (const project of projects.slice(1)) warm.run(() => warmProject(project)).catch(error => console.warn('Rebis preload', project.slug, error));
+    }), { once: true });
+  }
 
   // ---------- Разметка ----------
+  const plates = {
+    morpho: ['cases/morpho/assets/art/morpho-valley-canopy.webp'],
+    versana: ['cases/versana/img/kitchen.png', 'cases/versana/img/wardrobe.png'],
+    sds: Array(2).fill('img/cases/full/sds-m.webp'),
+    'calypso-studio': ['cases/calypso-studio/img/calla.jpg', 'cases/calypso-studio/img/editorial-1024.jpg'],
+    'tandem-site': ['chrome-wide-1500', 'kiwi-420', 'summer-640', 'lemon-640', 'coral-wide-960'].map(n => 'cases/tandem-site/img/' + n + '.webp')
+  };
+  function scenery(slug) {
+    return (plates[slug] || []).map(src =>
+      '<img alt="" decoding="async" loading="lazy" src="' + src + '">').join('');
+  }
+
   const scenes = projects.map((project, index) => {
     const article = document.createElement('article');
     article.className = `dp-p dp-${project.slug}${index % 2 ? ' dp-flip' : ''}`;
@@ -42,12 +123,11 @@
             <p class="dp-field"><span>${project.field}</span><span>${project.city}</span></p>
             <h3 aria-label="${project.title}"><span class="dp-letters" aria-hidden="true">${letters(project.title)}</span></h3>
             <p class="dp-note">${project.note || ''}</p>
-            <button type="button" class="dp-open" data-magnet><span data-magnet-in>Открыть сайт вживую</span><i aria-hidden="true">↗</i></button>
+            <button type="button" class="dp-open" data-magnet><span data-depth=".05">Открыть сайт вживую</span><i aria-hidden="true"><b data-depth=".2">↗</b></i></button>
           </div>
           <div class="dp-win">
             <div class="dp-tilt">
               <div class="dp-screen" data-cursor="Открыть ↗">
-                <div class="dp-bar" aria-hidden="true"><i></i><i></i><i></i><span>${project.title.toLowerCase().replace(/\s+/g, '-')}.ru</span></div>
                 <div class="dp-view" aria-hidden="true">
                   <picture>
                     <source media="(max-aspect-ratio:1/1)" srcset="img/cases/full/${project.slug}-m.webp">
@@ -57,11 +137,13 @@
                 <i class="dp-glare" aria-hidden="true"></i>
               </div>
             </div>
-            <div class="dp-phone" aria-hidden="true"><i style="background-image:url('img/cases/full/${project.slug}-m.webp')"></i></div>
+            <div class="dp-art" aria-hidden="true">${scenery(project.slug)}</div>
           </div>
+          <i class="dp-shade" aria-hidden="true"></i>
           <div class="dp-cover" aria-hidden="true">
             <i class="dp-cover-bg"></i>
-            <p class="dp-cover-t">${letters(project.title)}</p>
+            ${reduced || !FX[project.slug] ? '' : FX[project.slug].markup({ project })}
+            <p class="dp-cover-t" style="--n:${[...project.title].length}">${letters(project.title)}</p>
             <p class="dp-cover-k"><span>Кейс ${pad(index + 1)}</span><span>${project.field}</span></p>
             <p class="dp-cover-s">Листайте</p>
           </div>
@@ -73,15 +155,27 @@
       project, index, article,
       sheet: q('.dp-sheet'), backdrop: q('.dp-bg'), ghost: q('.dp-ghost'), copy: q('.dp-copy'),
       win: q('.dp-win'), tilt: q('.dp-tilt'), screen: q('.dp-screen'), view: q('.dp-view'),
-      glare: q('.dp-glare'), phone: q('.dp-phone'), phoneImg: q('.dp-phone i'),
-      cover: q('.dp-cover'), coverBg: q('.dp-cover-bg'), coverT: q('.dp-cover-t'),
+      glare: q('.dp-glare'), art: q('.dp-art'),
+      shade: q('.dp-shade'), cover: q('.dp-cover'), coverBg: q('.dp-cover-bg'), coverT: q('.dp-cover-t'),
       coverLetters: [...article.querySelectorAll('.dp-cover-t span')],
       coverK: q('.dp-cover-k'), coverS: q('.dp-cover-s'),
+      fx: {}, scenario: reduced ? null : FX[project.slug] || null,
       progress: 0, enter: reduced ? 1 : 0, exit: 0, position: 0, y: null,
       frame: null, ready: false, height: 0, maxScroll: 0, rect: null, on: false, visible: false, dirty: true
     };
+    if (!reduced) {
+      scene.covered = true;
+      scene.sheet.classList.add('covered');
+    }
     scene.observer = new ResizeObserver(() => measure(scene));
-    const open = () => window.PENUMBRA_UI.openLive(project, scene.y || 0);
+    // живой сайт главы переезжает в окно «вживую» без перезапуска (js/main.js) и возвращается обратно
+    const lend = () => (scene.ready && scene.frame ? {
+      frame: scene.frame, ready: true, screen: scene.screen, view: scene.view,
+      take() { setPlay(scene, true); scene.lent = true; },
+      targetY: () => targetY(scene),
+      give() { scene.lent = false; fit(scene); scene.dirty = true; }
+    } : null);
+    const open = () => window.PENUMBRA_UI.openLive(project, scene.y || 0, scene.screen || scene.win, lend());
     const button = q('.dp-open');
     button.setAttribute('aria-label', `Открыть сайт ${project.title} вживую`);
     button.addEventListener('click', open);
@@ -90,14 +184,16 @@
   });
 
   // ---------- Живой сайт в окне ----------
+  // Сайт в окне свёрстан ровно под размер окна «Открыть вживую» (у окна главы та же пропорция, --live-ar):
+  // показываем его уменьшенным, а при открытии он только увеличивается — без новой раскладки.
+  const liveSize = window.PENUMBRA_UI.liveSize;
   function fit(scene) {
     const width = scene.view.clientWidth;
     const height = scene.view.clientHeight;
-    if (!width || !height) return;
-    const mobile = width / height < 0.94;
-    const baseWidth = mobile ? 390 : Math.max(1280, width);
+    if (!width || !height || scene.lent) return;
+    const baseWidth = liveSize && liveSize.w > 0 ? liveSize.w : width / height < 0.94 ? 390 : Math.max(1280, width);
     const scale = width / baseWidth;
-    scene.height = Math.round(height / scale);
+    scene.height = Math.max(liveSize && liveSize.h > 0 ? liveSize.h : 0, Math.ceil(height / scale));
     if (scene.frame) {
       scene.frame.style.width = baseWidth + 'px';
       scene.frame.style.height = scene.height + 'px';
@@ -105,10 +201,10 @@
     }
     scene.y = null;
   }
+  const targetY = (scene) => Math.round(scene.position * Math.min(scene.maxScroll, scene.height * (travel[scene.project.slug] || 3)));
   function scrollSite(scene) {
-    if (!scene.ready) return;
-    const distance = Math.min(scene.maxScroll, scene.height * (travel[scene.project.slug] || 3));
-    const y = Math.round(scene.position * distance);
+    if (!scene.ready || scene.lent) return;
+    const y = targetY(scene);
     if (scene.y === y) return;
     scene.y = y;
     scene.frame.contentWindow.scrollTo({ top: y, behavior: 'instant' });
@@ -119,7 +215,11 @@
     scene.maxScroll = Math.max(0, doc.scrollingElement.scrollHeight - scene.height);
     scrollSite(scene);
   }
-  function mount(scene) {
+  function shouldMount(scene) {
+    const route = window.lenis?.isScrolling && window.lenis.userData;
+    return !route?.skipPreviews && (route?.preview == null || route.preview === scene.index);
+  }
+  function mount(scene, prepared = () => {}) {
     if (scene.frame) return;
     const frame = document.createElement('iframe');
     scene.frame = frame;
@@ -127,23 +227,99 @@
     frame.title = scene.project.title;
     fit(scene);
     frame.addEventListener('load', async () => {
-      if (scene.frame !== frame) return;
+      if (scene.frame !== frame) return prepared();
       const doc = frame.contentDocument;
-      if (!doc?.body || !doc.body.childElementCount) return;
+      if (!doc?.body || !doc.body.childElementCount) return prepared();
       await doc.fonts.ready;
-      if (scene.frame !== frame || frame.contentDocument !== doc) return;
+      if (scene.frame !== frame || frame.contentDocument !== doc) return prepared();
       doc.documentElement.style.scrollBehavior = 'auto';
       scene.observer.observe(doc.body);
       scene.observer.observe(doc.documentElement);
       scene.ready = true;
       measure(scene);
       scene.view.classList.add('is-ready');
+      // сайт в окне сразу засыпает, если глава не на экране (например, первая грузится ещё под загрузчиком)
+      scene.playing = null;
+      setPlay(scene, scene.visible && !scene.covered);
+      prepared();
     }, { once: true });
     frame.src = scene.project.path + '#preview';
     scene.view.append(frame);
   }
+  // Пауза превью: сайт в невидимом или закрытом обложкой окне не крутит свои анимации (js/preview-guest.js)
+  function setPlay(scene, play) {
+    if (scene.lent) return;
+    play = play && !window.PENUMBRA_UI.paused;
+    if (!scene.frame || !scene.ready || scene.playing === play) return;
+    scene.playing = play;
+    try { scene.frame.contentWindow.postMessage({ rebis: 'preview', state: play ? 'play' : 'pause' }, location.origin); } catch (error) { scene.playing = null; }
+  }
+
+  // Очередь загрузки. Сайт кейса живёт в том же потоке, что и страница, и его запуск (разбор, скрипты,
+  // раскладка) занимает этот поток на десятки–сотни миллисекунд. Плавная прокрутка (Lenis) идёт в том же
+  // потоке, поэтому запуск в движении — это рывок прокрутки. Сайты запускаются по одному и только когда
+  // прокрутка стоит; пока сайт не запущен, в окне — снимок его первого экрана.
+  // Выгрузка — так же: тяжёлая сборка мусора не попадает на движение.
+  const mountQueue = [], unloadQueue = new Set();
+  let mounting = null, unloadPlanned = false, movedAt = 0;
+  if (window.lenis) window.lenis.on('scroll', () => { movedAt = performance.now(); });
+  const resting = () => !window.lenis?.isScrolling && performance.now() - movedAt > 260;
+  const calm = (f) => {
+    const wait = () => {
+      if (!resting()) { setTimeout(wait, 120); return; }
+      if (window.requestIdleCallback) requestIdleCallback(() => (resting() ? f() : wait()), { timeout: 300 }); else f();
+    };
+    wait();
+  };
+  // критический момент: какая-то видимая глава въезжает или её обложка схлопывается
+  const critical = () => scenes.some((s) => s.visible && ((s.enter > 0.02 && s.enter < 1) || (s.progress > 0.002 && s.progress < 0.24)));
+  function requestMount(scene) {
+    unloadQueue.delete(scene);
+    if (scene.frame || mountQueue.includes(scene)) return;
+    prefetch(scene);
+    mountQueue.push(scene);
+    pump();
+  }
+  function pump() {
+    if (mounting || !mountQueue.length || window.PENUMBRA_UI.paused) return;
+    calm(() => {
+      if (mounting || window.PENUMBRA_UI.paused) return;
+      const scene = mountQueue.shift();
+      if (!scene) return;
+      if (scene.frame || !scene.near || !shouldMount(scene)) { pump(); return; }
+      // невидимую главу не начинаем грузить во время перехода — подождём
+      if (!scene.visible && critical()) { mountQueue.unshift(scene); setTimeout(pump, 160); return; }
+      mounting = scene;
+      const done = () => { if (mounting === scene) { mounting = null; pump(); } };
+      setTimeout(done, 8000);
+      mount(scene, done);
+    });
+  }
+  // Страница сайта скачивается заранее, пока прокрутка ещё идёт (сеть не занимает основной поток):
+  // в покое запуск начинается сразу из кэша и успевает закончиться до следующего движения.
+  const fetched = new Set();
+  function prefetch(scene) {
+    if (fetched.has(scene) || location.protocol === 'file:') return;
+    fetched.add(scene);
+    fetch(scene.project.path).then((r) => r.blob()).catch(() => fetched.delete(scene));
+  }
+  function requestUnload(scene) {
+    const i = mountQueue.indexOf(scene);
+    if (i >= 0) mountQueue.splice(i, 1);
+    if (scene.frame) unloadQueue.add(scene);
+  }
+  function flushUnloads() {
+    if (!unloadQueue.size || unloadPlanned || critical()) return;
+    unloadPlanned = true;
+    calm(() => {
+      unloadPlanned = false;
+      if (critical()) return;
+      for (const scene of unloadQueue) if (!scene.near) unload(scene);
+      unloadQueue.clear();
+    });
+  }
   function unload(scene) {
-    if (!scene.frame) return;
+    if (!scene.frame || scene.lent) return;
     scene.observer.disconnect();
     scene.view.classList.remove('is-ready');
     scene.frame.remove();
@@ -157,7 +333,8 @@
     const w = scene.win, s = scene.sheet;
     const l = w.offsetLeft, t = w.offsetTop;
     scene.rect = { l, t, r: s.clientWidth - l - w.offsetWidth, b: s.clientHeight - t - w.offsetHeight, w: w.offsetWidth, h: w.offsetHeight };
-    scene.radius = parseFloat(getComputedStyle(scene.screen).borderTopLeftRadius) || 14;
+    scene.radius = parseFloat(getComputedStyle(scene.screen).borderTopLeftRadius) || 0;
+    if (scene.scenario?.layout) scene.scenario.layout(scene);
     scene.dirty = true;
   }
 
@@ -188,13 +365,13 @@
     const ex = scene.exit;
     if (ex > 0 || R > 0) {
       const round = Math.max(R, ex * 36);
-      scene.sheet.style.clipPath = R > 0 ? `inset(0 round ${R}px ${R}px 0 0)` : `inset(0 round ${round}px)`;
+      scene.sheet.style.borderRadius = R > 0 ? `${R}px ${R}px 0 0` : `${round}px`;
       scene.sheet.style.transform = ex > 0 ? `translate3d(0,${-ex * 6}%,0) scale(${1 - ex * 0.12})` : '';
     } else {
-      scene.sheet.style.clipPath = '';
+      scene.sheet.style.borderRadius = '';
       scene.sheet.style.transform = '';
     }
-    scene.sheet.style.setProperty('--shade', (ex * 0.62).toFixed(3));
+    scene.shade.style.opacity = (ex * 0.62).toFixed(3);
 
     // 3. Обложка схлопывается в окно
     const c = inOut(range(0.015, 0.17, p));
@@ -203,8 +380,9 @@
       if (scene.cover.style.visibility !== 'hidden') scene.cover.style.visibility = 'hidden';
     } else {
       scene.cover.style.visibility = 'visible';
-      const r = rect;
-      scene.cover.style.clipPath = `inset(${(r.t * c).toFixed(1)}px ${(r.r * c).toFixed(1)}px ${(r.b * c).toFixed(1)}px ${(r.l * c).toFixed(1)}px round ${(scene.radius * c + R * (1 - c)).toFixed(1)}px)`;
+      const r = rect, fx = scene.scenario;
+      // у каждого кейса своя форма маски (js/case-transitions.js); по умолчанию — сжатие к окну
+      scene.cover.style.clipPath = c === 0 ? 'none' : fx?.clip ? fx.clip(scene, c, R) : `inset(${(r.t * c).toFixed(1)}px ${(r.r * c).toFixed(1)}px ${(r.b * c).toFixed(1)}px ${(r.l * c).toFixed(1)}px round ${(scene.radius * c + R * (1 - c)).toFixed(1)}px)`;
       scene.cover.style.opacity = (1 - fade).toFixed(3);
       // картинка обложки: отстаёт при въезде и мягко отдаляется при схлопывании
       const lag = (1 - inn) * 32;
@@ -218,9 +396,17 @@
         el.style.transform = `translate3d(0,${((1 - up) * 105 - away * 60).toFixed(2)}%,0) rotate(${((1 - up) * 8).toFixed(2)}deg)`;
         el.style.opacity = (1 - away).toFixed(3);
       });
-      scene.coverT.style.transform = `translate3d(${mx * -1.5}vw,${my * -1}vh,0) scale(${1 - c * 0.3})`;
+      if (fx?.render) fx.render(scene, { c, p, inn, fade, mx, my, vel: velocity, time: performance.now() / 1000 });
+      scene.coverT.style.transform = `translate3d(${mx * -1.5}vw,${my * -1}vh,0) scale(${1 - c * 0.3})${fx?.title ? fx.title(scene) : ''}`;
       scene.coverK.style.opacity = scene.coverS.style.opacity = (inn * (1 - range(0, 0.06, p))).toFixed(3);
     }
+
+    // Непрозрачная обложка полностью закрывает окно до начала сжатия.
+    const covered = c === 0;
+    // Morpho's rectangular mask encloses the entire iframe until the crossfade.
+    scene.covered = covered || (scene.project.slug === 'morpho' && fade === 0);
+    scene.sheet.classList.toggle('covered', covered);
+    if (covered && !scene.on && scene.position === 0) return;
 
     // 4. Фон: медленный слой (параллакс по прокрутке и курсору)
     const depth = p - 0.5;
@@ -233,21 +419,47 @@
     const live = fade;
     const tiltK = mobile ? 0 : live * (1 - ex);
     const rx = (-my * 5 * tiltK).toFixed(2), ry = (mx * 7 * tiltK).toFixed(2);
-    const lift = -Math.max(0, p - 0.2) * (mobile ? 3 : 7);
-    scene.tilt.style.transform = `translate3d(${(mx * 10 * tiltK).toFixed(1)}px,${lift.toFixed(2)}vh,0) rotateX(${rx}deg) rotateY(${ry}deg)`;
-    scene.glare.style.background = `radial-gradient(60% 70% at ${50 + mx * 40}% ${30 + my * 40}%,rgba(255,255,255,${(0.16 * tiltK).toFixed(3)}),transparent 70%)`;
+    const lift = -Math.max(0, p - 0.2) * (mobile ? 0 : 7);
+    scene.glare.style.transform = `translate3d(${mx * 40}%,${my * 40}%,0)`;
+    scene.glare.style.opacity = (0.16 * tiltK).toFixed(3);
 
-    // 6. Телефон: быстрый передний слой, мобильная версия листается синхронно
-    const ph = range(0.16, 0.3, p);
-    scene.phone.style.opacity = ph.toFixed(3);
-    scene.phone.style.transform = `translate3d(${(mx * 26 + (1 - ph) * 40 * (scene.index % 2 ? -1 : 1)).toFixed(1)}px,${((0.55 - p) * 22 + my * 1.8).toFixed(2)}vh,0) rotate(${((scene.index % 2 ? -1 : 1) * (4 - 3 * ph) + mx * 2).toFixed(2)}deg)`;
-    scene.phoneImg.style.backgroundPosition = `50% ${(scene.position * 62).toFixed(2)}%`;
+    scene.position = clamp((p - 0.2) / 0.7);
+    const t = scene.position, reveal = range(.16, .29, p);
+    const strength = mobile ? .35 : 1;
+    const arrival = (1 - inOut(range(.16,.36,p))) * fade * strength;
+    let camera = '', art = '';
+    switch (scene.project.slug) {
+      case 'morpho':
+        camera = `rotateX(${-12 * arrival}deg) scale(${1 + .085 * Math.sin(Math.PI * t) * strength})`;
+        art = `translate3d(${-mx * 2}%,${18 - 24 * t}%,0)`;
+        break;
+      case 'versana':
+        camera = `rotateY(${(t - .5) * 13 * reveal * strength + 23 * arrival}deg)`;
+        art = `translate3d(0,${(t - .5) * 16}%,0)`;
+        break;
+      case 'sds':
+        camera = `translateX(${-10 * arrival}%) rotate(${-3 * reveal * Math.cos(t * Math.PI)}deg)`;
+        art = `rotate(${5 - t * 10}deg)`;
+        scene.art.firstElementChild.style.transform = `translateY(${-t * 65}%)`;
+        scene.art.lastElementChild.style.transform = `translateY(${(t - 1) * 65}%)`;
+        break;
+      case 'calypso-studio':
+        camera = `rotate(${-7 * arrival}deg) scale(${1 - .16 * arrival}) translate3d(${(t - .5) * 6 * reveal * strength}%,0,0)`;
+        art = `translate3d(0,${(t - .5) * -18}%,0) rotate(${-5 + t * 8}deg)`;
+        break;
+      case 'tandem-site':
+        camera = `translateY(${12 * arrival}%) rotateX(${18 * arrival}deg) scale(${1 + .04 * Math.sin(t * Math.PI)})`;
+        art = `translate3d(${-36 * t}%,0,0)`;
+        break;
+    }
+    scene.art.style.opacity = reveal.toFixed(3);
+    scene.art.style.transform = art;
+    scene.tilt.style.transform = `translate3d(${mx * 10 * tiltK}px,${lift}vh,0) ${camera} rotateX(${rx}deg) rotateY(${ry}deg)`;
 
     // 7. Подписи: ведут себя как средний слой
     scene.copy.style.transform = `translate3d(${(mx * -8).toFixed(1)}px,${((0.5 - p) * 6 + my * -0.6).toFixed(2)}vh,0)`;
 
     // 8. Сайт в окне
-    scene.position = clamp((p - 0.2) / 0.7);
     scrollSite(scene);
 
     // подписи проявляются, когда обложка почти схлопнулась; при возврате назад — снова прячутся
@@ -272,7 +484,7 @@
     const top = s.article.getBoundingClientRect().top + scrollY;
     const len = s.article.offsetHeight - innerHeight;
     const y = top + len * (reduced ? 0 : 0.24);
-    if (window.lenis) window.lenis.scrollTo(y, { duration: 1.6, easing: (t) => 1 - Math.pow(1 - t, 4) }); else scrollTo(0, y);
+    if (window.lenis) window.lenis.scrollTo(y, { userData: { preview: s.index }, duration: 1.6, easing: (t) => 1 - Math.pow(1 - t, 4) }); else scrollTo(0, y);
   });
   function hudUpdate() {
     let cur = 0;
@@ -313,18 +525,32 @@
         });
       }
     }
-    // видимость: только видимые главы пересчитываются каждый кадр
+    function visibility(self) {
+      scene.visible = self.isActive;
+      scene.article.classList.toggle('in-view', scene.visible);
+      if (!scene.visible) setPlay(scene, false);
+      scene.dirty = true;
+    }
     ScrollTrigger.create({
-      trigger: scene.article, start: 'top bottom', end: last || reduced ? 'bottom top' : 'bottom -100%',
-      onToggle: (self) => { scene.visible = self.isActive; scene.dirty = true; },
-      onRefresh: (self) => { scene.visible = self.isActive; }
+      trigger: scene.article, start: 'top bottom', end: 'bottom top',
+      onToggle: visibility, onRefresh: visibility
     });
-    // iframe живёт, пока глава рядом с кадром
-    function sync(self) { if (self.isActive) mount(scene); else unload(scene); }
+    function sync(self) {
+      scene.near = self.isActive;
+      if (!reduced && scene.project.slug === 'morpho') {
+        scene.article.classList.toggle('prepare-cover', scene.near);
+        if (scene.near && !scene.visible && self.direction > 0) render(scene);
+      }
+      // Первая глава остаётся загруженной, пока страница выше неё: к ней приходят чаще всего.
+      if (!scene.near) {
+        if (index !== 0 || reduced || self.progress === 1) { if (reduced) unload(scene); else requestUnload(scene); }
+      } else if (shouldMount(scene)) { if (reduced) mount(scene); else requestMount(scene); }
+    }
     ScrollTrigger.create({
       trigger: scene.article,
-      start: index === 0 ? 'top 150%' : reduced ? 'top bottom' : 'top 40%',
-      end: last || reduced ? 'bottom top' : 'bottom -12%',
+      // Окно готовится заранее (за ¾ экрана до главы) и держится ещё экран после неё.
+      start: reduced ? 'top bottom' : 'top 175%',
+      end: reduced ? 'bottom top' : 'bottom -110%',
       onToggle: sync, onRefresh: sync
     });
   });
@@ -333,15 +559,38 @@
     onToggle: (self) => hud.classList.toggle('is-in', self.isActive)
   });
 
+  let velocity = 0;
+  const root = document.documentElement;
+  document.addEventListener('rebis:visibility', () => {
+    if (!window.PENUMBRA_UI.paused) pump();
+    for (const s of scenes) setPlay(s, s.visible && !s.covered);
+  });
   function frame() {
+    // открыт живой сайт (js/main.js): страница под окном неподвижна, главы не пересчитываем
+    if (root.classList.contains('is-live')) return;
     mouse.x += (mouse.tx - mouse.x) * 0.075;
     mouse.y += (mouse.ty - mouse.y) * 0.075;
+    velocity += ((window.lenis?.velocity || 0) - velocity) * 0.2;
     const moving = Math.abs(mouse.tx - mouse.x) + Math.abs(mouse.ty - mouse.y) > 0.0005;
+    // Lenis сбрасывает userData и при завершении, и при ручном перехвате.
+    // При навигации через несколько глав показываем их обложки без запуска приложений.
+
+    let changed = false;
     for (const s of scenes) {
+      if (s.near && !s.frame && shouldMount(s)) requestMount(s);
       if (!s.visible) continue;
+      // живые сценарии обложки (пыльца, блик) — каждый кадр, пока обложка на экране
+      const liveCover = s.scenario?.live && s.cover.style.visibility !== 'hidden' && s.enter > 0;
+      if (liveCover && !s.scenario.animate) s.dirty = true;
+      if (s.dirty) changed = true;
       if (s.dirty || moving) { s.dirty = false; render(s); }
+      if (s.scenario?.animate && s.cover.style.visibility !== 'hidden' && s.enter > 0) {
+        s.scenario.animate(s, performance.now() / 1000);
+      }
+      setPlay(s, !s.covered && !document.hidden);
     }
-    hudUpdate();
+    if (changed) hudUpdate();
+    flushUnloads();
   }
 
   function relayout() {
@@ -356,6 +605,9 @@
   if (reduced) {
     scenes.forEach((s) => { s.visible = true; s.progress = 0.5; s.position = 0; });
     return;
+  }
+  if (scenes.length && !scenes[0].frame && location.protocol !== 'file:') {
+    window.PENUMBRA_UI.preparation.push(new Promise(resolve => mount(scenes[0], resolve)));
   }
   window.PENUMBRA_UI.watchSection(section, frame);
 })();

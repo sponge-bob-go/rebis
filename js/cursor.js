@@ -42,18 +42,24 @@
 
   // сдвиг элемента за мышью («поднятая» кнопка)
   const lifted = new Map();
+  // Внутри кнопки слои с data-depth (текст, стрелка) сдвигаются сильнее самой кнопки — каждый
+  // со своей амплитудой (доля смещения мыши от центра), поэтому стрелка «тянется» дальше текста.
   function lift(node, dx, dy) {
     let q = lifted.get(node);
     if (!q) {
       if (!window.gsap) return;
-      q = { x: gsap.quickTo(node, 'x', { duration: 0.45, ease: 'power3.out' }), y: gsap.quickTo(node, 'y', { duration: 0.45, ease: 'power3.out' }) };
+      const to = (n, p) => gsap.quickTo(n, p, { duration: 0.45, ease: 'power3.out' });
+      q = { x: to(node, 'x'), y: to(node, 'y'),
+        inner: [...node.querySelectorAll('[data-depth]')].map((n) => ({ k: parseFloat(n.dataset.depth) || 0, x: to(n, 'x'), y: to(n, 'y'), n })) };
       lifted.set(node, q);
     }
     q.x(dx); q.y(dy);
+    for (const c of q.inner) { c.x(dx * c.k); c.y(dy * c.k * 0.8); }
   }
   function drop(node) {
     if (!node || !lifted.has(node)) return;
-    gsap.to(node, { x: 0, y: 0, duration: 0.7, ease: 'elastic.out(1,.5)', overwrite: 'auto' });
+    const q = lifted.get(node);
+    gsap.to([node, ...q.inner.map((c) => c.n)], { x: 0, y: 0, duration: 0.7, ease: 'elastic.out(1,.5)', overwrite: 'auto' });
     lifted.delete(node);
   }
   // сдвигать можно только то, что само не двигается трансформом
@@ -140,7 +146,7 @@
     if (moving || mode === 'stick') raf = requestAnimationFrame(tick);
   }
 
-  // магнитные кнопки по-прежнему работают через data-magnet: их сдвигает подложка (lift)
+  // магнитные кнопки: data-magnet разрешает сдвиг даже элементу с собственным transform (см. movable)
 
   window.PENUMBRA_CURSOR = { refresh() { lastHit = null; resolve(document.elementFromPoint(m.x, m.y)); } };
 })();
