@@ -47,7 +47,9 @@
           bg.append(el);
           return el;
         });
-        scene.fx.pollen = [...scene.cover.querySelectorAll('.cx-pollen i')];
+        scene.fx.pollen = [...scene.cover.querySelectorAll('.cx-pollen i')].map((el, i) => ({
+          el, z: 0.4 + seeded(i, 4) * 1.2, speed: 0.21 + seeded(i, 5) * 0.2, offset: seeded(i, 6) * 400
+        }));
         scene.fx.rays = scene.cover.querySelector('.cx-rays');
       }
       const bw = bg.offsetWidth, bh = bg.offsetHeight;
@@ -67,12 +69,15 @@
       f.layers[1].style.transform = `translate3d(${(-k.mx * 1.8).toFixed(2)}%,${(dive * 26).toFixed(2)}%,0) scale(${(1 + k.c * 0.16).toFixed(4)})`;
       f.rays.style.opacity = (0.55 * k.inn * (1 - k.c)).toFixed(3);
       f.rays.style.transform = `rotate(${(-8 + k.p * 30 + k.mx * 3).toFixed(2)}deg)`;
-      // пыльца: медленный дрейф вверх и в сторону, ближние частицы — быстрее и с параллаксом курсора
-      const t = k.time;
-      f.pollen.forEach((el, i) => {
-        const z = 0.4 + seeded(i, 4) * 1.2;
-        const x = Math.sin(t * (0.21 + seeded(i, 5) * 0.2) + i) * 26 * z - k.mx * 30 * z;
-        const y = -((t * 14 * z + seeded(i, 6) * 400) % 420) + 210 - k.my * 18 * z - k.c * 120 * z;
+      f.motion = k;
+    },
+    // В покое движется только пыльца.
+    animate(scene, t) {
+      const k = scene.fx.motion;
+      if (!k) return;
+      scene.fx.pollen.forEach(({el, z, speed, offset}, i) => {
+        const x = Math.sin(t * speed + i) * 26 * z - k.mx * 30 * z;
+        const y = -((t * 14 * z + offset) % 420) + 210 - k.my * 18 * z - k.c * 120 * z;
         el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
       });
     }

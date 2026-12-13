@@ -101,7 +101,7 @@
   const exClose = ex.querySelector('.ex-x');
 
   const EX = (() => {
-    const plane = ex.querySelector('.ex-plane'), dots = ex.querySelector('.ex-dots'), xy = ex.querySelector('.ex-xy');
+    const plane = ex.querySelector('.ex-plane'), xy = ex.querySelector('.ex-xy');
     // мир: сетка 4 × 3 ячейки, в одиннадцати по работе, одна пустая — дыра в ритме
     const BW = 300, CW = 480, CH = 410, COLS = 4, ROWS = 3, PX = CW * COLS, PY = CH * ROWS;
     const CELL = [5, 0, 2, 7, 9, 3, 10, 1, 8, 4, 6];
@@ -119,14 +119,19 @@
     const cam = { x: 0, y: 0, z: 1 }, vel = { x: 0, y: 0 };
     let zt = 1, ax = 0, ay = 0, W = innerWidth, H = innerHeight, on = false, dirty = true, frozen = false, idle = 0, glide = null;
     const zMin = () => (W < 700 ? 0.4 : 0.5), zMax = () => (W < 700 ? 1.5 : 2.2);
-    const pool = new Map(), free = cases.map(() => []);
+    function field(container) {
+      return { plane: container.querySelector('.ex-plane'), dots: container.querySelector('.ex-dots'),
+        pool: new Map(), free: cases.map(() => []), lastZ: 0 };
+    }
+    const main = field(ex), pool = main.pool;
 
-    function take(j, key) {
+    function take(j, key, { plane, free, pool }) {
       let rec = free[j].pop();
       if (!rec) {
         const it = items[j], el = document.createElement('button');
         el.type = 'button';
         el.className = 'ex-c';
+        if (!RM && it.f < .88) el.classList.add('ex-far');
         el.dataset.cursor = 'Открыть';
         el.dataset.j = j;
         el.setAttribute('aria-label', label(it.c));
@@ -142,11 +147,15 @@
       return rec;
     }
 
-    let lastZ = 0;
-    function render() {
-      const z = cam.z, used = new Set();
+    function render() { paint(main, cam, W, H); }
+    function paint(view, cam, W, H) {
+      const { pool, free, dots } = view;
+      const used = view.used || (view.used = new Set());
+      used.clear();
       for (const it of items) {
-        const w = BW * it.f * z, h = w * 0.625 + 40;
+        const depth = (it.f-1) * (RM ? 0 : view === main ? .52 : 1.08);
+        const z = cam.z / (1 - depth * Math.min(cam.z,1.42));
+        const w = BW * it.f * z, h = w * .625 + 40;
         const px = it.wx - cam.x * it.f, py = it.wy - cam.y * it.f;
         // какие копии работы попадают на экран: экран в мировых координатах с запасом на размер карточки
         const Ly = (H / 2 + h / 2) / z, Lx = (W / 2 + w / 2) / z;
@@ -156,14 +165,17 @@
           const m0 = Math.ceil((-Lx - px - bx) / PX), m1 = Math.floor((Lx - px - bx) / PX);
           for (let m = m0; m <= m1; m++) {
             const key = `${it.j}|${m}|${n}`;
-            const rec = pool.get(key) || take(it.j, key);
+            const rec = pool.get(key) || take(it.j, key, view);
             used.add(key);
             rec.m = m; rec.n = n;
             const x = W / 2 + (px + m * PX + bx) * z - w / 2, y = H / 2 + (py + n * PY) * z - h / 2;
-            if (Math.abs(w - rec.w) > 0.25) { rec.w = w; rec.el.style.width = w.toFixed(1) + 'px'; }
-            if (Math.abs(x - rec.x) > 0.05 || Math.abs(y - rec.y) > 0.05) {
-              rec.x = x; rec.y = y;
-              rec.el.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`;
+            if (Math.abs(x-rec.x)>.05 || Math.abs(y-rec.y)>.05 || Math.abs(w-rec.w)>.1) {
+              rec.x=x; rec.y=y; rec.w=w;
+              const yaw = RM ? 0 : clamp((W/2-x-w/2)/W,-.65,.65) * (view===main ? 23 : 38);
+              const pitch = RM ? 0 : clamp((y+h/2-H/2)/H,-.6,.6)*12;
+              rec.el.style.transformOrigin='0 0';
+              rec.el.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) scale(${w/BW})`;
+              rec.img.style.transform = `perspective(850px) rotateY(${yaw}deg) rotateX(${pitch}deg)`;
             }
           }
         }
@@ -176,11 +188,11 @@
         free[rec.j].push(rec);
       }
       // точки фона — самый дальний слой, сдвигаются вдвое медленнее карточек
-      const S = 34 * z;
-      if (z !== lastZ) { lastZ = z; dots.style.backgroundSize = `${S.toFixed(2)}px ${S.toFixed(2)}px`; }
+      const z = cam.z, S = 34 * z;
+      if (z !== view.lastZ) { view.lastZ = z; dots.style.backgroundSize = `${S.toFixed(2)}px ${S.toFixed(2)}px`; }
       const dx = (((-cam.x * 0.5 * z) % S) + S) % S, dy = (((-cam.y * 0.5 * z) % S) + S) % S;
       dots.style.transform = `translate3d(${dx.toFixed(2)}px,${dy.toFixed(2)}px,0)`;
-      xy.textContent = `x ${Math.round(cam.x)}  y ${Math.round(-cam.y)}  ${z.toFixed(2)}×`;
+      if (view === main) xy.textContent = `x ${Math.round(cam.x)}  y ${Math.round(-cam.y)}  ${z.toFixed(2)}×`;
     }
 
     // масштаб с опорой: точка мира под (sx, sy) остаётся под ней
@@ -193,6 +205,7 @@
     function setZoom(z, sx = W / 2, sy = H / 2) { zt = clamp(z, zMin(), zMax()); ax = sx; ay = sy; idle = 0; }
 
     function tick(time, dtMs) {
+      if (document.hidden || root.classList.contains('is-live')) return;
       const dt = Math.min(dtMs, 50) / 1000;
       if (!frozen && !ptrs.size && !glide) {
         if (Math.abs(vel.x) + Math.abs(vel.y) > 1) {
@@ -319,13 +332,7 @@
     addEventListener('resize', () => { W = innerWidth; H = innerHeight; dirty = true; if (on) render(); });
 
     return {
-      // показ (см. «Раздел сам показывает виды»): камера медленно проплывает по полю; любое касание её перехватывает
-      tour() {
-        stopGlide();
-        vel.x = vel.y = 0;
-        glide = gsap.to(cam, { x: cam.x + Math.min(W, 900) * 0.5 / cam.z, y: cam.y + Math.min(H, 700) * 0.22 / cam.z, duration: 3.4, ease: 'sine.inOut',
-          onUpdate: () => { dirty = true; idle = 0; }, onComplete: () => { glide = null; } });
-      },
+      field, paint,
       start() {
         W = innerWidth; H = innerHeight;
         // каждый раз открываемся в обычном масштабе; место на поле запоминаем
@@ -472,8 +479,7 @@
     else scrollTo(0, scrollY + dy);
   }
 
-  // quiet: переключает показ (см. ниже) — фокус не трогаем, человек ничего не нажимал
-  function go(m, quiet = false) {
+  function go(m) {
     if (m === mode) return;
     dispatchEvent(new CustomEvent('rebis:sound', { detail: 'whoosh' }));
     const prev = mode;
@@ -528,8 +534,8 @@
       if (mode === 'explore') EX.freeze(false);
       if (refreshPending) { refreshPending = false; ScrollTrigger.refresh(); }
     };
-    if (quiet) { /* фокус остаётся, где был */ } else if (m === 'explore') exClose.focus({ preventScroll: true });
-    else if (prev === 'explore') { const b = btns.find((x) => x.dataset.mode === m); (b || exReturn || bar).focus({ preventScroll: true }); }
+    if (m === 'explore') exClose.focus({ preventScroll: true });
+    else if (prev === 'explore') { const b = btns.find((x) => x.dataset.mode === m); (exReturn?.matches('.gl-enter') ? exReturn : b || bar).focus({ preventScroll: true }); }
 
     if (RM) {
       landGhosts();
@@ -611,80 +617,36 @@
     }
   }
 
-  // ---------- Раздел сам показывает виды ----------
-  // Переключатель внизу легко не заметить, поэтому один раз, когда человек дошёл до списка и остановился,
-  // раздел сам проходит по видам: Сетка, Пространство (поле само проплывает), обратно в Список — с подписью
-  // над переключателем. Любое действие человека сразу останавливает показ: в Сетке он в ней и остаётся,
-  // в Пространстве касание поля оставляет его там, а прокрутка или клавиша возвращают к странице.
-  // Показ не запускается при «уменьшить движение» и у тех, кто ходит по странице клавиатурой.
-  const TOUR_KEY = 'rebis-views-shown';
-  let shown = false;
-  try { shown = localStorage.getItem(TOUR_KEY) === '1'; } catch (e) { shown = false; }
-  let tourState = RM || shown ? 'done' : 'wait', tourTimers = [], seenAt = 0, checkedAt = 0, movedAt = 0, ptrAt = 0, keyboard = false;
-  const cap = document.createElement('p');
-  cap.className = 'gl-say';
-  cap.setAttribute('role', 'status');
-  bar.appendChild(cap);
-  const say = (t) => { if (t) cap.textContent = t; cap.classList.toggle('on', !!t); };
-  function endTour() {
-    if (tourState !== 'run') return;
-    tourState = 'done';
-    tourTimers.forEach(clearTimeout);
-    tourTimers = [];
-    bar.classList.remove('is-tour');
-    say('');
-  }
-  function startTour() {
-    tourState = 'run';
-    try { localStorage.setItem(TOUR_KEY, '1'); } catch (e) { /* приватный режим */ }
-    bar.classList.add('is-tour');
-    const steps = [
-      [0, () => say('Работы можно смотреть по-разному')],
-      [1600, () => { go('grid', true); say('Сетка — все работы картинками'); }],
-      [5200, () => { go('explore', true); say('Пространство — тяните в любую сторону'); }],
-      [6300, () => EX.tour()],
-      // назад тем же путём (через Сетку), чтобы человек вернулся ровно к тому месту списка, где был
-      [10000, () => { go('grid', true); say('Вид выбирается здесь'); }],
-      [11500, () => go('index', true)],
-      [14600, endTour]
-    ];
-    tourTimers = steps.map(([at, fn]) => setTimeout(() => { if (tourState === 'run') fn(); }, at));
-  }
-  if (tourState === 'wait') {
-    if (window.lenis) window.lenis.on('scroll', () => { movedAt = performance.now(); });
-    else addEventListener('scroll', () => { movedAt = performance.now(); }, { passive: true });
-    addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') ptrAt = performance.now(); }, { passive: true });
-    const interrupt = (e) => {
-      if (e.type === 'keydown' && e.key === 'Tab') keyboard = true;
-      if (tourState !== 'run') return;
-      const wasEx = mode === 'explore';
-      endTour();
-      const onPlane = e.target && e.target.closest && e.target.closest('.ex-plane');
-      const onBar = e.target && e.target.closest && e.target.closest('.gl-bar, .ex-top, .ex-zoom');
-      // колесо — человек листал страницу, а не выбирал Пространство: возвращаем его к странице
-      const stay = (onPlane && e.type !== 'wheel') || onBar || (e.type === 'keydown' && e.key === 'Escape');
-      if (wasEx && !stay) go(base, true);
-    };
-    for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(t, interrupt, { capture: true, passive: true });
-    UI.watchSection(sec, () => {
-      if (tourState !== 'wait') return;
-      const now = performance.now();
-      // проверка четыре раза в секунду: чтение геометрии на каждом кадре не нужно
-      if (now - checkedAt < 250) return;
-      checkedAt = now;
-      const r = list.getBoundingClientRect();
-      const ready = mode === 'index' && !keyboard && !root.classList.contains('is-live') && r.top < innerHeight * 0.35 && r.bottom > innerHeight * 0.85;
-      if (!ready) { seenAt = 0; return; }
-      if (!seenAt) seenAt = now;
-      if (now - seenAt > 1600 && now - movedAt > 1200 && now - ptrAt > 900) startTour();
+  // Отдельная камера на том же поле. Прокрутка страницы остаётся свободной.
+  if (!RM) {
+    const reel = document.createElement('div');
+    reel.className = 'gl-reel';
+    reel.innerHTML = `<div class="gl-flight">
+      <div class="ex-dots" aria-hidden="true"></div>
+      <div class="ex-plane" inert aria-hidden="true"></div>
+      <button type="button" class="gl-enter" aria-haspopup="dialog">Открыть пространство <span aria-hidden="true">↗</span></button>
+    </div>`;
+    list.before(reel);
+    const frame = reel.firstElementChild, view = EX.field(frame);
+    const enter = frame.querySelector('button');
+    enter.addEventListener('click', () => go('explore'));
+    let w, h;
+    function fly(self) {
+      if (!w || !h || self.progress === 0 || self.progress === 1) return;
+      const t = self.progress, k = t * t * (3 - 2 * t);
+      const z = clamp(w / 1550, .46, 1.18) * (1.02 + .27 * Math.sin(2*Math.PI*k - .9));
+      EX.paint(view, { x: (k - .5) * 1540, y: (k - .5) * 670 + 165 * Math.sin(6.283*k), z }, w, h);
+    }
+    ScrollTrigger.create({
+      trigger: reel, start: 'top bottom', end: 'bottom top',
+      onRefresh(self) { w = frame.clientWidth; h = frame.clientHeight; fly(self); },
+      onUpdate: fly
     });
   }
 
   bar.addEventListener('click', (e) => {
     const b = e.target.closest('.gl-m');
     if (!b) return;
-    // человек сам нашёл переключатель — показывать больше нечего
-    if (tourState === 'wait') tourState = 'done';
     go(b.dataset.mode);
   });
   exClose.addEventListener('click', () => go(base));

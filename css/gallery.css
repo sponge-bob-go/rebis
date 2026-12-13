@@ -7,13 +7,15 @@
 .gl-bar{position:sticky;bottom:max(16px,env(safe-area-inset-bottom));z-index:22;display:flex;align-items:baseline;gap:.42em;width:max-content;max-width:calc(100vw - 24px);
   margin:12vh auto 0;padding:10px 4px 16px;color:#fff;mix-blend-mode:difference;font-family:'Bodoni Moda',serif;font-size:clamp(15px,max(2vw,4.6vw - 2px),30px);line-height:1;white-space:nowrap}
 @media (max-width:400px){.gl-m sup{display:none}.gl-bar{gap:.3em}}
-/* подпись показа видов: над переключателем, тем же разностным режимом */
-.gl-say{position:absolute;left:50%;bottom:calc(100% + 6px);margin:0;transform:translate(-50%,10px);font:400 clamp(13px,1.05vw,16px)/1.3 'Golos Text',sans-serif;
-  letter-spacing:.01em;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .5s var(--ease),transform .7s var(--ease)}
-.gl-say::before{content:'';display:inline-block;width:.42em;height:.42em;margin-right:.55em;border-radius:50%;background:currentColor;vertical-align:.12em}
-.gl-say.on{opacity:.95;transform:translate(-50%,0)}
-.gl-bar.is-tour .gl-m:not([aria-pressed="true"]){animation:glCall 1.8s ease-in-out infinite}
-@keyframes glCall{50%{opacity:.85}}
+.gl-reel{height:158svh;margin:0 0 12vh}
+.gl-flight{position:sticky;top:0;height:100svh;overflow:hidden;background:#0b0b0c;color:#f4f3ef;isolation:isolate}
+.gl-flight .ex-plane{mask-image:linear-gradient(transparent,#000 17%,#000 76%,transparent 98%)}
+.gl-enter{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;
+  border:0;border-radius:4em;background:#f4f3ef;color:#101011;cursor:pointer;padding:.72em 1.1em;
+  font:italic 400 clamp(21px,2.1vw,36px)/1.1 'Bodoni Moda',serif;box-shadow:0 10px 40px #0005}
+.gl-enter span{display:inline-block;margin-left:.4em;font:400 .85em/1 sans-serif;transition:transform .4s var(--ease)}
+.gl-enter:hover span{transform:translate(15%,-15%)}
+.gl-enter:focus-visible{outline:2px solid white;outline-offset:6px}
 .gl-m{all:unset;position:relative;display:inline-flex;align-items:baseline;gap:.22em;cursor:pointer;opacity:.42;transition:opacity .45s var(--ease)}
 .gl-m sup{font-family:'Golos Text',sans-serif;font-size:10px;letter-spacing:.04em;transform:translateY(-.9em)}
 .gl-m span{transition:letter-spacing .6s var(--ease)}
@@ -136,3 +138,14 @@
 
 .rm .gl-ch{transition:none}
 .rm .gl-img{transition:none;clip-path:none}
+
+.gl-flight .ex-t{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.gl-flight .ex-f{flex-shrink:4}
+@media (max-width:700px){
+  .gl-flight .ex-cap{gap:5px;padding-top:6px;font-size:10px}
+  .gl-flight .ex-t{font-size:12px}
+  .gl-flight .ex-f{display:none}
+}
+
+.ex-far .ex-img img{filter:blur(.85px)}
+.ex-far:is(:hover,:focus-visible) .ex-img img{filter:none}

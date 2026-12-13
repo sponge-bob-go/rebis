@@ -274,22 +274,56 @@
 
   // кейсы (js/dive.js) и все работы (js/names.js) открывают живой сайт через это окно
   // Не читаем геометрию скрытых разделов на каждом кадре.
-  function watchSection(section, frame) {
-    if (!window.IntersectionObserver) {
-      gsap.ticker.add(frame);
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        gsap.ticker.add(frame);
-      } else {
-        gsap.ticker.remove(frame);
-        frame();
-      }
-    }, { rootMargin: '100px 0px' });
-    observer.observe(section);
+  const scenes = new Map(), active = new Set();
+  const blocked = () => document.hidden || root.matches('.is-live, .is-explore');
+  let paused = blocked(), ticking = false;
+  function paintScenes() {
+    for (const draw of active) draw();
   }
-  window.PENUMBRA_UI = { openLive, watchSection, liveSize, preparation: [] };
+  function schedule() {
+    const run = !paused && active.size > 0;
+    if (run === ticking) return;
+    ticking = run;
+    if (run) gsap.ticker.add(paintScenes);
+    else gsap.ticker.remove(paintScenes);
+  }
+  function checkVisibility() {
+    if (paused === blocked()) return;
+    paused = !paused;
+    schedule();
+    document.dispatchEvent(new Event('rebis:visibility'));
+  }
+  document.addEventListener('visibilitychange', checkVisibility);
+  new MutationObserver(checkVisibility).observe(root, { attributes:true, attributeFilter:['class'] });
+  const visibility = window.IntersectionObserver && new IntersectionObserver(entries => {
+    for (const e of entries) {
+      const group = scenes.get(e.target);
+      if (!group) continue;
+      group.visible = e.isIntersecting;
+      for (const draw of group.frames) {
+        if (group.visible) active.add(draw);
+        else if (active.delete(draw) && !paused) draw();
+      }
+    }
+    schedule();
+  });
+  function watchSection(section, frame) {
+    if (!scenes.has(section)) {
+      scenes.set(section, { visible: !visibility, frames: new Set() });
+      visibility?.observe(section);
+    }
+    const group = scenes.get(section);
+    group.frames.add(frame);
+    if (group.visible) active.add(frame);
+    schedule();
+    return () => {
+      active.delete(frame);
+      group.frames.delete(frame);
+      if (!group.frames.size) { visibility?.unobserve(section); scenes.delete(section); }
+      schedule();
+    };
+  }
+  window.PENUMBRA_UI = { openLive, watchSection, liveSize, preparation: [], get paused() { return paused; } };
 
   // ---------- Финал ----------
   const acts = $('#ct-actions');
@@ -307,25 +341,6 @@
       setTimeout(() => { span.textContent = t; delete a.dataset.busy; }, 2200);
     }));
   }
-  // за курсором остаётся след из плиток наших работ
-  const trail = $('#ct-trail'), ct = $('.contact');
-  if (trail && ct) {
-    const pool = Array.from({ length: 18 }, () => { const e = document.createElement('i'); e.className = 'ct-t'; trail.appendChild(e); return e; });
-    let pi = 0, lx = -1e3, ly = -1e3;
-    if (!RM) ct.addEventListener('pointermove', (e) => {
-      const r = ct.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-      if (Math.hypot(x - lx, y - ly) < 70) return;
-      lx = x; ly = y;
-      const t = tile(pool[pi++ % pool.length], pick());
-      gsap.killTweensOf(t);
-      gsap.set(t, { x, y, rotate: (Math.random() - 0.5) * 16 });
-      gsap.timeline()
-        .fromTo(t, { scale: 0.2, opacity: 1 }, { scale: 1, duration: 0.5, ease: 'expo.out' })
-        .to(t, { scale: 0.6, opacity: 0, duration: 0.7, ease: 'power2.in' }, 0.35);
-    });
-    if (!RM) gsap.from('.ct-word', { yPercent: 40, ease: 'none', scrollTrigger: { trigger: ct, start: 'top bottom', end: 'bottom bottom', scrub: true } });
-  }
-
   addEventListener('load', () => ScrollTrigger.refresh());
   if (document.fonts) document.fonts.ready.then(() => ScrollTrigger.refresh());
 })();

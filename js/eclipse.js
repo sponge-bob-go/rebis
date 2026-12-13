@@ -108,6 +108,8 @@
     uniform vec3 planet, paper, nTop, nBot, coolC;
     uniform float dpr, time, rs, km, EXT, night, light, corona, glare, flash, rug, rugAng, cool, stars;
     uniform vec4 beads[8];
+    uniform float progress, hush;
+    uniform vec2 gaze;
     ${COMMON}
     float valley(float p){
       float v = .55 * sin(p * 23. + 1.7) + .3 * sin(p * 41. + .4) + .25 * sin(p * 67. + 2.9);
@@ -122,11 +124,19 @@
       // ночь при полной фазе: синяя глубина сверху, по горизонту — тёплый отсвет «заката со всех сторон»
       vec3 sky = mix(nTop, nBot, uv.y) + vec3(.07, .04, .025) * pow(smoothstep(.55, 1., uv.y), 2.);
       vec3 col = mix(mix(paper, coolC, cool), sky, night);
+      col = mix(col,vec3(.004,.006,.014),hush);
+      vec2 local = (P-moon)/rs;
+      float radius = length(local);
+      float wave = smoothstep(.789,.912,progress);
+      float gap = radius - wave*4.8;
+      float pulse = exp(-gap*gap*35.)*smoothstep(.0,.06,wave)*(1.-smoothstep(.66,1.,wave));
+      vec2 warped = P + local*rs*(.25*stars/(.24+radius*radius) + pulse*.073);
+
 
       // звёзды: в каждой клетке 14 × 14 px не больше одной, ярких мало (яркость ~ hash^6), у горизонта реже.
       // Рисуются до короны и Луны — диск Луны и свет короны их закрывают сами.
       if (stars > .001) {
-        vec2 cell = floor(P / 14.), f = fract(P / 14.);
+        vec2 cell = floor(warped / 14.), f = fract(warped / 14.);
         if (hash(cell) > .9) {
           vec2 sp = vec2(hash(cell + 7.1), hash(cell + 3.3)) * .76 + .12;
           float d = length(f - sp) * 14.;
@@ -137,7 +147,7 @@
         }
       }
 
-      vec2 q = (P - sun) / rs; float r = length(q);
+      vec2 q = (P - sun) / rs + local*pulse*.073; float r = length(q);
       vec2 mq = (P - moon) / rs; float rm = length(mq);
       float aa = .65 / rs;
       float ph = atan(mq.y, mq.x), dph = adiff(ph, rugAng);
@@ -153,7 +163,14 @@
       float rose = 0.;
       if (corona > .001) {
         vec2 t = vec2(q.x, -q.y) / (2. * EXT) + .5;
-        if (t.x > 0. && t.y > 0. && t.x < 1. && t.y < 1.) { vec4 e = texture(field, t); L += e.rgb * e.rgb * 6. * corona; rose = e.a * corona; }
+        if (t.x > 0. && t.y > 0. && t.x < 1. && t.y < 1.) { vec4 e = texture(field, t); // Fine rays stay anchored; the extended corona cools towards its tips.
+          vec2 drift = vec2(q.y,q.x)*(.004*sin(time*.53+r*1.9)+.003*cos(time*.33-r));
+          vec3 wisps = texture(field,t+drift).rgb;
+          vec3 plume = (e.rgb*e.rgb*4.6 + wisps*wisps*1.4) * (.99+.07*sin(time*1.24-r*1.7));
+          float outer = smoothstep(1.05,3.8,r);
+          vec3 tint = mix(vec3(1.21,.93,.72),vec3(.36,.64,1.3),smoothstep(1.08,2.25,r));
+          L += plume * tint * (1.18 + .44*outer) * corona;
+          rose = e.a * corona; }
       }
       if (light > .001) {
         float inSun = smoothstep(1. + aa, 1. - aa, r);
@@ -168,6 +185,21 @@
 
       // свет поверх края Луны: ореол серпа, чётки, бриллиант
       vec3 F = vec3(0.);
+      if (corona > .001) {
+        float limb = abs(rm-km);
+        float side = dot(mq,vec2(.86,-.51))/max(.001,rm);
+        vec3 rim = mix(vec3(.32,.65,1.),vec3(1.,.62,.29),.5+.5*side);
+        if (limb < .42 && rm > km) {
+          float h = rm-km;
+          float lat = ph*12. + .26*sin(time*.62+ph*5.);
+          float arch = .035+.19*abs(sin(lat))*(.7+.3*sin(7.*ph-time*.6));
+          float strand = abs(h-arch);
+          float strands = exp(-strand*145.) + .42*exp(-abs(h-arch*.8)*180.);
+          float knots = pow(.5+.5*cos(ph*5.+time*.27),4.);
+          F += vec3(1.,.33,.092)*strands*knots*corona*1.55;
+        }
+        F += corona * rim * (exp(-limb*105.)*2.7 + exp(-limb*13.)*.34);
+      }
       if (glare > .001) {
         float sd = max(max(r - 1., km - rm), 0.);
         F += vec3(1., .93, .82) * glare * (exp(-sd / .035) * .8 + exp(-sd / .4) * .3 * (1. - inMoon));
@@ -194,11 +226,80 @@
         // радужная кайма вокруг вспышки — как перелив фольги на карточках в разделе «Студия»
         float ring = exp(-pow((d - .42) / .03, 2.)) * (.6 + .4 * cos(a * 2. - .8));
         vec3 irid = spectrum(d * 2.2 + a * .16 + time * .02) * ring * .16;
-        F += flash * (vec3(1., .97, .93) * core + sp * 1.3 + irid);
+        float beam = exp(-abs(v.y+(.036+gaze.y*.11)*v.x)*64.) * exp(-abs(v.x)*.83);
+        float bloom = exp(-d*2.7) * veil;
+        F += flash * (vec3(1.,.95,.84)*core + sp*1.65 + irid
+          + vec3(.38,.66,1.)*beam*1.35 + vec3(1.,.52,.23)*bloom*1.28);
       }
+      float ignition = smoothstep(.78,.799,progress)*(1.-smoothstep(.8,.838,progress));
+      if (ignition>0.) {
+        F += vec3(.54,.78,1.)*ignition*exp(-abs(local.x)*.59)*
+          (exp(-abs(local.y)*230.)*5. + exp(-abs(local.y)*24.));
+      }
+      F += vec3(.52,.77,1.)*pulse*(.14+.52*exp(-abs(gap)*26.));
       col = addLight(col, F);
+      float dawn=smoothstep(.915,.993,progress);
+      col=mix(col,paper,dawn);
+      col=addLight(col,vec3(1.,.72,.38)*sin(dawn*PI)*exp(-radius*.7)*1.8);
       col += (hash(P + fract(time * 7.)) - .5) / 255.;
       o = vec4(col, 1.);
+    }`;
+
+  // Instanced camera-facing trails. Depth and launch time are deterministic
+  // so reverse scrolling retraces the flight without storing particle states.
+  const DUST_VS = `#version 300 es
+    precision highp float;
+    uniform vec2 res, origin, gaze;
+    uniform float rs, p, time, zoom;
+    uniform vec2 sun;
+    out vec2 uv;
+    out vec3 tint;
+    float hash(float n){
+      uint x=uint(n)*747796405u+2891336453u;
+      uint w=((x>>((x>>28u)+4u))^x)*277803737u;
+      return float((w>>22u)^w)/4294967296.;
+    }
+    void main(){
+      float i=float(gl_InstanceID)+1.;
+      float a=hash(i), b=hash(i+413.), c=hash(i+89.);
+      float phi=a*6.283185;
+      float u=smoothstep(.785,.957,p);
+      float radial, len, width, opacity;
+      if (p<.78) {
+        float age=fract(b+time*.035+p*.79);
+        radial=.94+age*age*3.1;
+        phi+=time*.07+age*.62;
+        len=width=.35+1.6*c*c;
+        opacity=smoothstep(.19,.42,p)*(1.-smoothstep(.65,.736,p))
+          *smoothstep(.0,.17,age)*(1.-smoothstep(.57,1.,age))*(.08+.52*c*c);
+      } else {
+        float age=max(0.,u-.24*b+.012*sin(time*1.6+i));
+        float z=1.28-.91*b-age*.92;
+        float speed=age/max(.06,z);
+        radial=(.18+1.65*c)*speed;
+        width=.42+min(2.,speed*.42);
+        len=width+rs*min(.61,.049*speed*speed)*smoothstep(.812,.91,p);
+        opacity=smoothstep(.0,.12,age)*smoothstep(.0,.24,z)*(1.-smoothstep(.90,.965,p))*(.14+.66*c);
+      }
+      vec2 dir=vec2(cos(phi),sin(phi));
+      uv=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
+      vec2 center=origin+dir*radial*rs+gaze*rs*.13*b;
+      vec2 point=center+dir*uv.x*len+vec2(-dir.y,dir.x)*uv.y*width;
+      vec2 screen=point/res;
+      vec2 shown=(sun+(point-sun)*zoom)/res;
+      opacity*=res.x>res.y?smoothstep(.33,.56,shown.x):
+        smoothstep(.13,.28,shown.y)*(1.-smoothstep(.46,.67,shown.y));
+      tint=mix(vec3(.41,.72,1.),vec3(1.,.85,.61),b)*opacity;
+      gl_Position=vec4((screen*2.-1.)*vec2(1.,-1.),0.,1.);
+    }`;
+  const DUST_FS = `#version 300 es
+    precision highp float;
+    in vec2 uv;
+    in vec3 tint;
+    out vec4 o;
+    void main(){
+      float f=max(0.,1.-dot(uv,uv));
+      o=vec4(tint*f*f,0.);
     }`;
 
   function compile(gl, vs, fs) {
@@ -220,8 +321,16 @@
     const pField = compile(gl, VS, FIELD_FS), pMain = compile(gl, VS, MAIN_FS);
     if (!pField || !pMain) return null;
     const loc = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)]));
+    const dust = compile(gl,DUST_VS,DUST_FS);
+    const UD = dust && loc(dust,['sun','zoom','res','origin','rs','p','time','gaze']);
     const UF = loc(pField, ['T', 'EXT', 'axis']);
-    const UM = loc(pMain, ['field', 'res', 'sun', 'moon', 'fpos', 'planet', 'paper', 'nTop', 'nBot', 'dpr', 'time', 'rs', 'km', 'EXT', 'night', 'light', 'corona', 'glare', 'flash', 'rug', 'rugAng', 'beads', 'coolC', 'cool', 'stars']);
+    const UM = loc(pMain, ['progress','hush','gaze','field', 'res', 'sun', 'moon', 'fpos', 'planet', 'paper', 'nTop', 'nBot', 'dpr', 'time', 'rs', 'km', 'EXT', 'night', 'light', 'corona', 'glare', 'flash', 'rug', 'rugAng', 'beads', 'coolC', 'cool', 'stars']);
+    const gaze = [0,0], target = [0,0];
+    canvas.parentElement.addEventListener('pointermove', e=>{
+      target[0]=e.clientX/innerWidth-.5;
+      target[1]=e.clientY/innerHeight-.5;
+    },{passive:true});
+    canvas.parentElement.addEventListener('pointerleave',()=>target.fill(0));
     const vao = gl.createVertexArray();
     const tex = gl.createTexture(), fbo = gl.createFramebuffer();
     let W = 0, H = 0, dpr = 1, rs = 0, size = 0, lost = false;
@@ -259,8 +368,21 @@
       draw(st) {
         if (lost || !W) return;
         gl.viewport(0, 0, canvas.width, canvas.height);
+        // Invert the CSS zoom around the sun. Keep two extra pixels for filtering.
+        if (st.zoom > 1) {
+          const k = 1 - 1/st.zoom;
+          const x = Math.floor(st.sun[0]*k*dpr)-2;
+          const y = Math.floor((H-st.sun[1])*k*dpr)-2;
+          gl.enable(gl.SCISSOR_TEST);
+          gl.scissor(x,y,Math.ceil(canvas.width/st.zoom)+5,Math.ceil(canvas.height/st.zoom)+5);
+        }
         gl.useProgram(pMain);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+        gaze[0]+=(target[0]-gaze[0])*.08;
+        gaze[1]+=(target[1]-gaze[1])*.08;
+        gl.uniform2fv(UM.gaze,gaze);
+        gl.uniform1f(UM.progress,st.p);
+        gl.uniform1f(UM.hush,st.hush);
         gl.uniform1i(UM.field, 0);
         gl.uniform2f(UM.res, W, H); gl.uniform1f(UM.dpr, dpr);
         gl.uniform2f(UM.sun, st.sun[0], st.sun[1]); gl.uniform2f(UM.moon, st.moon[0], st.moon[1]);
@@ -277,6 +399,22 @@
         gl.uniform1f(UM.cool, st.cool || 0); gl.uniform1f(UM.stars, st.stars || 0);
         gl.bindVertexArray(vao);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (dust && ((st.p>.19 && st.p<.736) || (st.p>.785 && st.p<.965))) {
+          gl.useProgram(dust);
+          gl.uniform2f(UD.res,W,H);
+          gl.uniform2fv(UD.sun,st.sun);
+          gl.uniform1f(UD.zoom,st.zoom);
+          gl.uniform2fv(UD.origin,st.moon);
+          gl.uniform2fv(UD.gaze,gaze);
+          gl.uniform1f(UD.rs,rs);
+          gl.uniform1f(UD.p,st.p);
+          gl.uniform1f(UD.time,st.time);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE,gl.ONE);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,st.p<.78 ? 680 : 4608);
+          gl.disable(gl.BLEND);
+        }
+        if (st.zoom > 1) gl.disable(gl.SCISSOR_TEST);
       }
     };
   }
@@ -370,6 +508,12 @@
           }
         }
         ctx.globalCompositeOperation = 'source-over';
+        if (st.hush>0 || st.p>.915) {
+          ctx.globalAlpha=st.hush || Math.min(1,(st.p-.915)/.078);
+          ctx.fillStyle=st.hush ? '#03040a' : '#f4f4f2';
+          ctx.fillRect(0,0,W,H);
+          ctx.globalAlpha=1;
+        }
       }
     };
   }

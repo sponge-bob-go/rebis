@@ -1,7 +1,7 @@
 /*
   Rebis — инструменты основателей (секция «Студия»).
-  Наводите на портрет — из-за силуэта выходят логотипы инструментов, которыми он работает
-  (список — в js/config.js → founders). На телефоне — по касанию портрета.
+  Когда портреты раскрылись, оба набора иконок выходят из-за силуэтов.
+  На телефоне число знаков задаёт phoneCount в js/config.js.
 
   Как устроено:
   — Логотип — иконка в духе macOS: суперэллипс (|x|⁵+|y|⁵=1 — непрерывное скругление, как у
@@ -28,7 +28,7 @@
   const root = document.documentElement;
   const RM = root.classList.contains('rm');
   const M = Object.assign({ enter: 0.86, exit: 0.6, stagger: 0.085, scale0: 0.48, overshoot: 1.045, rot0: 16,
-    spring: { k: 160, c: 19 }, parallax: 16, magnet: 0.2, magnetRadius: 1.5, hoverScale: 1.12, leaveDelay: 0.14, icon: 68, iconM: 40, phoneCount: 3, glow: 0.32 }, CFG.toolsMotion || {});
+    spring: { k: 160, c: 19 }, parallax: 16, magnet: 0.2, magnetRadius: 1.5, hoverScale: 1.12, icon: 68, iconM: 40, phoneCount: 3, glow: 0.32 }, CFG.toolsMotion || {});
   const stage = S.stage, duo = S.duo;
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -55,19 +55,9 @@
   }
   if (RM) return;
 
-  const fine = matchMedia('(hover:hover) and (pointer:fine)').matches;
-
-  // ---------- подсказка ----------
-  const hint = document.createElement('p');
-  hint.className = 'st-hint';
-  hint.setAttribute('aria-hidden', 'true');
-  hint.textContent = fine ? 'Наведите на портрет — покажем, чем мы работаем' : 'Коснитесь портрета — покажем, чем мы работаем';
-  stage.append(hint);
-  let used = false;
-
   // ---------- логотипы ----------
   const tools = [];
-  const founders = CFG.founders.map((f, fi) => ({ ...f, fi, want: false, offAt: 0, tools: [] }));
+  const founders = CFG.founders.map((f, fi) => ({ ...f, fi, want: false, tools: [] }));
   const parse = new DOMParser();
   // контур иконки в квадрате 100×100: суперэллипс степени 5
   const SQ = (() => {
@@ -191,12 +181,12 @@
       return r ? { l: r.left - sr.left - 16, t: r.top - sr.top - 14, r: r.right - sr.left + 16, b: r.bottom - sr.top + 14 } : null;
     }).filter(Boolean);
   }
-  function solve(f) {
+  function solve(f, placed = []) {
     if (!S.W || !S.EYE) return;
     navH = S.mob ? 64 : 76;
     const blocks = rects();
     const side = f.side, u = unit(side), [ex, ey] = S.eye(side);
-    const placed = [];
+
     for (const it of shown(f)) {
       [it.w, it.h] = sizeOf(it);
       const pref = S.mob ? it.t.slotM : it.t.slot;
@@ -230,39 +220,35 @@
   // ---------- ввод ----------
   const mouse = { x: -1e4, y: -1e4, sx: 0, sy: 0, in: false };
   let inView = false;
-  function zoneOf(x, y) {
-    if (!S.named) return null;
+  let readyToShow = false;
+  function arrange() {
+    const placed = [];
     for (const f of founders) {
-      const fr = S.frame(f.side);
-      if (x >= fr.x0 && x <= fr.x1 && y >= fr.y0 && y <= fr.y1) return f;
-      for (const it of f.tools) if (it.op > 0.2 && Math.hypot(it.x - x, it.y - y) < Math.max(it.w, it.h) * 0.8) return f;
+      solve(f, placed);
+      for (const it of f.tools) {
+        if (S.mob && it.k >= M.phoneCount) {
+          it.mode = it.op = 0;
+          it.el.style.opacity = '0';
+          it.el.classList.remove('on', 'hover', 'front');
+        }
+      }
+      start(f);
     }
-    return null;
-  }
-  function want(f, on, now) {
-    if (on) {
-      if (!f.want) { f.want = true; used = true; start(f); }
-      f.offAt = 0;
-      for (const g of founders) if (g !== f && g.want) { g.want = false; stop(g); }   // быстрое переключение
-    } else if (f.want) {
-      if (!f.offAt) f.offAt = now + M.leaveDelay;
-    }
-    wake();
   }
   function start(f) {
-    solve(f);
+
     shown(f).forEach((it, i) => {
       if (it.mode !== 1) {
         // продолжаем с той же доли пути: при перебитом уходе знак разворачивается на месте
         it.phase = it.mode === -1 ? 1 - it.phase : 0;
-        it.delay = it.mode === -1 ? 0 : i * M.stagger;
+        it.delay = it.mode === -1 ? 0 : (i + f.fi * 1.5) * M.stagger;
         if (it.mode === 0) placeAt(it, 0);
         it.mode = 1;
       }
     });
   }
   function stop(f) {
-    f.offAt = 0;
+
     const n = f.tools.length;
     f.tools.forEach((it, i) => {
       if (it.mode === 1) {
@@ -281,32 +267,8 @@
     if (e.pointerType !== 'mouse') return;
     if (!mouse.in) { mouse.sx = mouse.x; mouse.sy = mouse.y; }
     mouse.in = true;
-    const f = zoneOf(mouse.x, mouse.y), now = performance.now() / 1000;
-    founders.forEach((g) => want(g, g === f, now));
   }, { passive: true });
-  // после касания браузер шлёт pointerleave с типом touch — это не уход курсора
-  stage.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'mouse') return; mouse.in = false; const now = performance.now() / 1000; founders.forEach((g) => want(g, false, now)); });
-  // касание: короткое нажатие без сдвига; вертикальную прокрутку не трогаем
-  let down = null;
-  stage.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') down = { x: e.clientX, y: e.clientY, t: performance.now() }; }, { passive: true });
-  stage.addEventListener('pointercancel', () => { down = null; });
-  stage.addEventListener('pointerup', (e) => {
-    if (!down || e.pointerType === 'mouse') return;
-    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t;
-    down = null;
-    if (moved > 10 || dt > 450) return;
-    const r = stage.getBoundingClientRect();
-    const f = zoneOf(e.clientX - r.left, e.clientY - r.top), now = performance.now() / 1000;
-    founders.forEach((g) => { if (g === f) { if (g.want) { g.want = false; stop(g); } else want(g, true, now); } else if (g.want) { g.want = false; stop(g); } });
-    wake();
-  });
-  // клавиатура: фокус на имени показывает инструменты
-  for (const f of founders) {
-    if (!f.fig) continue;
-    f.fig.tabIndex = 0;
-    f.fig.addEventListener('focus', () => want(f, true, performance.now() / 1000));
-    f.fig.addEventListener('blur', () => { if (f.want) { f.want = false; stop(f); wake(); } });
-  }
+  stage.addEventListener('pointerleave', () => { mouse.in = false; });
 
   // ---------- пути ----------
   // Выход: квадратичная дуга от точки за силуэтом к месту; изгиб — наружу, от лица.
@@ -328,7 +290,7 @@
 
   // ---------- кадр ----------
   let running = false, last = 0, t0 = performance.now() / 1000;
-  function wake() { if (!running && inView) { running = true; last = 0; gsap.ticker.add(tick); } }
+  function wake() { if (!running && inView && !window.PENUMBRA_UI.paused) { running = true; last = 0; gsap.ticker.add(tick); } }
   function sleep() { if (running) { running = false; gsap.ticker.remove(tick); } }
 
   function tick() {
@@ -336,8 +298,12 @@
     const dt = last ? Math.min(0.05, now - last) : 1 / 60;
     last = now;
     const time = now - t0;
-    if (!S.named || !inView) founders.forEach((f) => { if (f.want) { f.want = false; stop(f); } });
-    founders.forEach((f) => { if (f.want && f.offAt && now >= f.offAt) { f.want = false; stop(f); } });
+    const visible = S.named && inView && readyToShow;
+    if (visible !== founders[0].want) {
+      founders.forEach(f => { f.want = visible; });
+      if (visible) arrange();
+      else founders.forEach(stop);
+    }
 
     mouse.sx = lerp(mouse.sx, mouse.x, 1 - Math.pow(0.002, dt));
     mouse.sy = lerp(mouse.sy, mouse.y, 1 - Math.pow(0.002, dt));
@@ -417,7 +383,7 @@
       }
       draw(it);
       // свет для шейдера портретов
-      if (lightN < 6 && it.op > 0.02 && M.glow > 0) {
+      if (lightN < 12 && it.op > 0.02 && M.glow > 0) {
         const L = lightN * 4, C = lightN * 3;
         S.lights[L] = it.x; S.lights[L + 1] = it.y; S.lights[L + 2] = Math.max(it.w, it.h) * 1.7; S.lights[L + 3] = it.op * it.vol * M.glow * (it.hover ? 1.35 : 1);
         S.colors[C] = it.glow[0]; S.colors[C + 1] = it.glow[1]; S.colors[C + 2] = it.glow[2];
@@ -425,8 +391,6 @@
       }
     }
     // подсказка: когда портреты разошлись и с ними ещё не взаимодействовали
-    const showHint = S.named && !used;
-    if (showHint !== hint._on) { hint._on = showHint; hint.classList.toggle('on', showHint); }
     if (anyHover !== stage._toolHover) { stage._toolHover = anyHover; stage.classList.toggle('tk-hover', anyHover); }
     if (!busy && !founders.some((f) => f.want)) sleep();
   }
@@ -450,6 +414,7 @@
   }
 
   // ---------- жизненный цикл ----------
+  document.addEventListener('rebis:visibility', () => window.PENUMBRA_UI.paused ? sleep() : wake());
   const pin = stage.closest('.st-pin') || stage;
   new IntersectionObserver(([e]) => {
     inView = e.isIntersecting;
@@ -457,11 +422,11 @@
     else { founders.forEach((f) => { f.want = false; }); tools.forEach((it) => { it.mode = 0; it.op = 0; it.front = false; it.placed = false; it.el.style.opacity = '0'; it.el.classList.remove('on', 'hover', 'front'); }); S.lights.fill(0); sleep(); }
   }, { rootMargin: '0px' }).observe(pin);
   S.setListeners.push(() => { if (inView && (S.named || tools.some((it) => it.mode))) wake(); });
-  S.layoutListeners.push(() => { for (const f of founders) if (f.want) solve(f); });
+  S.layoutListeners.push(() => { if (founders[0].want) arrange(); });
 
   const ready = Promise.all([
     ...founders.flatMap((f) => f.tools.length ? [] : CFG.founders[f.fi].tools.map((t, k) => build(f, t, k))),
     alphaMap('S'), alphaMap('B')
-  ]).catch((e) => console.warn('Rebis tools', e));
+  ]).then(() => { readyToShow = true; wake(); }).catch((e) => console.warn('Rebis tools', e));
   if (window.PENUMBRA_UI && window.PENUMBRA_UI.preparation) window.PENUMBRA_UI.preparation.push(ready);
 })();

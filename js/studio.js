@@ -7,8 +7,8 @@
 
   Поверх — WebGL (если есть):
   — шов светится, пока половины выходят из него;
-  — проявка: цвет поднимается снизу вверх за радужной полосой, как свет по голографической карточке;
-  — фольга: дальше эта полоса бесконечно катится снизу вверх — радужный перелив, белый блик,
+  — проявка: цвет поднимается снизу вверх за серебристой полосой, как свет по голографической карточке;
+  — фольга: дальше эта полоса бесконечно катится снизу вверх — голубой перелив, белый блик,
     блёстки, свечение по контуру. Сильнее всего на тёмной одежде и волосах, лица почти не трогает.
     Курсор наклоняет «карточку»: перелив смещается по спектру и вспыхивает рядом с ним.
   Без WebGL и при reduced motion работает версия на DOM.
@@ -38,10 +38,10 @@
   const G = { S: {}, B: {}, s: 1, clipS: 0, clipB: 0, bottom: 0, gray: 1, dev: 0, tx: 0, ty: 0, g: 0, split: 0 };
 
   // Публичное состояние для js/studio-tools.js: геометрия портретов на экране и «свет» от логотипов.
-  // lights — до 5 источников: [x, y, радиус, сила] (css px сцены) + цвет [r, g, b] в colors.
+  // lights — до 12 источников: [x, y, радиус, сила] (css px сцены) + цвет [r, g, b] в colors.
   const API = window.REBIS_STUDIO = {
     stage, duo: stage.querySelector('.st-duo'), G, EYE: null, named: false, mob: false, W: 0, H: 0,
-    lights: new Float32Array(24), colors: new Float32Array(18),
+    lights: new Float32Array(48), colors: new Float32Array(36),
     layoutListeners: [], setListeners: [], gl: false,
     // точка глаз на экране и масштаб кадра для каждой половины (S — Сергей, B — Богдан)
     eye(side) {
@@ -172,12 +172,14 @@
   // ---------- WebGL: разрыв, проявка, линза ----------
   glView = createGL();
 
-  let pS = null;
+  let pS = null, lastFrame = 0;
   function frame() {
     const r = pin.getBoundingClientRect();
     if (r.bottom < -50 || r.top > innerHeight + 50) return;
     const target = clamp(-r.top / Math.max(1, r.height - innerHeight), 0, 1);
-    pS = pS === null ? target : lerp(pS, target, 0.14);
+    const now = performance.now(), dt = now - lastFrame;
+    lastFrame = now;
+    pS = pS === null || dt > 250 ? target : lerp(pS, target, 1-Math.pow(.86,dt*.06));
     if (Math.abs(pS - target) < 1e-4) pS = target;
     set(pS);
     if (glView) glView.frame();
@@ -200,9 +202,7 @@
         return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
       }
       float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 3; i++){ v += a * noise(p); p = p * 2.07 + 3.1; a *= .5; } return v / .875; }`;
-    // Разводы «бензина» плавные, а считать их дорого (4 fbm = 48 хешей на пиксель). Поэтому раз в кадр
-    // они считаются в маленькую текстуру, привязанную к карточке (320 строк на портрет — это ≥12 текселей
-    // на самую мелкую волну, при линейной выборке разницы не видно), а основной шейдер её только читает.
+    // Интерференция отражений на воде: два семейства волн в общей текстуре.
     // Атлас: левая половина — Сергей, правая — Богдан; по высоте — от запаса ореола (−.15) до низа кадра.
     const FH = 320;
     const FFS = `#version 300 es
@@ -216,9 +216,12 @@
         vec2 size = l ? sz.xy : sz.zw;
         vec2 uv = vec2((l ? gl_FragCoord.x : gl_FragCoord.x - fw) / fw, gl_FragCoord.y / ${FH}. * 1.15 - .15);
         vec2 qn = uv * size / size.y;
-        vec2 wq = vec2(fbm(qn * 2.2 + vec2(time * .05, 0.)), fbm(qn * 2.2 + vec2(4.1, -time * .045)));
-        float oil = fbm(qn * 2.6 + wq * 2.1 + vec2(0., -time * .115));
-        o = vec4(oil, fbm(qn * 2.4 + vec2(0., time * .035)), 0., 1.);
+        float x = (l ? qn.x : -qn.x) * 13. + time * .48;
+        float y = qn.y * 19. - time * .82;
+        float a = sin(x + 1.4 * sin(y * .57)) + sin(y + sin(x * .74));
+        float b = cos(y * 1.36 - x * .58 + sin(x + y * .32) + time * .63);
+        float caustic = (1. - smoothstep(.01, .34, abs(a + .57 * b)));
+        o = vec4(caustic, .5 + .18 * a + .12 * b, 0., 1.);
       }`;
 
     // Размытые слои портрета (ореол, контур, «нормаль» складок) от времени не зависят, а стоили
@@ -253,26 +256,20 @@
       uniform vec4 gS, gB;          // xy — экранная точка глаз, zw — она же внутри кадра
       uniform vec2 sizeS, sizeB;
       uniform vec4 lod;             // xy — mip «1 тексель = 1 css px» для S/B, zw — высота текстур в текселях
+      uniform float assembly;
       uniform float sc, clipS, clipB, bottom;
       uniform vec3 seam;            // x шва, зазор, ход расхождения 0..1
       uniform vec4 band;            // высота прохода, наклон, центр полосы проявки, проявка 0..1
       uniform vec4 run;             // центры двух бегущих полос (вторая — в полфазы) и их сила
       uniform vec4 light;           // курсор xy, мышь 0..1, сдвиг спектра (наклон карточки)
-      uniform vec4 tl[6];           // логотипы инструментов рядом с портретом: xy, радиус, сила (js/studio-tools.js)
-      uniform vec3 tc[6];           // их цвет
+      uniform vec4 tl[12];           // логотипы инструментов рядом с портретом: xy, радиус, сила (js/studio-tools.js)
+      uniform vec3 tc[12];           // их цвет
 
       ${NOISE}
 
-      // кислотный «бензиновый» спектр голографической плёнки: маджента → фиолет → циан → лайм → жёлтый → коралл
-      // (без индексации массива переменной: на слабых видеокартах она уходит в медленную память)
-      vec3 palc(float i){
-        return i < .5 ? vec3(1., .12, .78) : i < 1.5 ? vec3(.48, .22, 1.) : i < 2.5 ? vec3(0., .86, 1.)
-             : i < 3.5 ? vec3(.3, 1., .42) : i < 4.5 ? vec3(1., .96, .12) : vec3(1., .42, .3);
-      }
-      vec3 pearl(float h){
-        h = fract(h) * 6.;
-        float i = floor(h), f = h - i; f = f * f * (3. - 2. * f);
-        return mix(palc(i), palc(i > 4.5 ? 0. : i + 1.), f);
+      vec3 pearl(float phase){
+        float k = .5 + .5 * cos(phase * 6.283185);
+        return mix(vec3(.12,.42,.78), vec3(.76,.98,1.), k);
       }
       vec3 screen(vec3 a, vec3 b){ return 1. - (1. - a) * (1. - b); }
       vec4 tex(bool l, vec2 uv, float lv){ if (l) return textureLod(tS, uv, lv); return textureLod(tB, uv, lv); }
@@ -300,19 +297,45 @@
         float et = uv.y * size.y * sc + .1 * unit;
         if (ex < 0. || ey < 0. || et < 0.) { o = vec4(0.); return; }
 
+        vec4 dust = vec4(0.);
+        float resolve = 1.;
+        if (assembly < 1.) {
+          // A stable point lattice samples the portrait closer to its final position as the light passes.
+          vec2 pos = q / 3.1;
+          vec2 id = floor(pos);
+          vec3 seed = fract(id.xyx * vec3(.1031,.103,.0973));
+          seed += dot(seed, seed.yzx + 33.33);
+          vec2 jitter = fract((seed.xx + seed.yz)*seed.zy) - .5;
+          float k = assembly*1.65 - abs(P.y-g.y)/unit - .15*jitter.x;
+          resolve = smoothstep(-.04,.46,k);
+          if (resolve < 1.) {
+            vec2 v = fract(pos)-.5-jitter*.65;
+            float d2 = dot(v,v);
+            vec2 drift = jitter*vec2(.085,.15)*(1.-smoothstep(-.28,.16,k));
+            vec4 source = tex(l, (id+.5)*3.1/size+drift, lc);
+            float lum = lumOf(source.rgb);
+            float pin = exp2(-d2*24.) + .24*exp2(-d2*5.);
+            float pulse = exp2(-90.*k*k);
+            float energy = (.23*source.a + lum)*(1.+jitter.y);
+            vec3 spark = vec3(.47,.79,1.)*pin*energy*(1.+2.*pulse);
+            float opacity = source.a*(.84+.16*min(1.,pin));
+            dust = vec4(min(vec3(opacity),vec3(.31,.38,.48)*lum+spark),opacity);
+            if (resolve <= 0.) { o=dust; return; }
+          }
+        }
         vec4 c = tex(l, uv, lc - log2(dpr) - .25);
         // размытая альфа из mip-уровней: ореол снаружи, контурный свет внутри
         vec4 ax = aux(l, uv);
         float glowA = ax.g;
-        if (c.a < .003 && glowA < .004) { o = vec4(0.); return; }
+        if (c.a < .003 && glowA < .004) { o = dust*(1.-resolve); return; }
 
         // --- полоса: снизу вверх, у каждой половины свой наклон (зеркально от шва) ---
         vec2 Pn = P / unit;
-        vec2 fl = field(l, uv);                   // x — разводы бензина, y — дрожь кромки полосы
+        vec2 fl = field(l, uv);                   // x — световые нити, y — дрожь кромки полосы
         float v = (ey + band.y * abs(P.x - seam.x)) / band.x;
         float vw = v + (fl.y - .5) * .022;
         // три полосы: проявка (по прокрутке) и две бегущие. Центр полосы — белый блик на переднем
-        // крае: сверху свет обрывается быстро, снизу тянется радужный шлейф
+        // крае: сверху свет обрывается быстро, снизу тянется голубой шлейф
         const float UP = .05, DN = .2;
         vec3 dd = vw - vec3(band.z, run.x, run.y), amp = vec3(1., run.z, run.w);
         vec3 sg = mix(vec3(DN), vec3(UP), step(0., dd));
@@ -333,13 +356,9 @@
 
         // микрорельеф фольги: мелкое зерно, привязано к карточке
         float micro = (noise(q * .75) - .5) * .8 + (noise(q * .21 + 9.) - .5) * .5;
-        // спектр: в полосе цвет зависит от положения относительно блика и вдоль полосы,
-        // между проходами — медленный перелив в холодной части
-        // полосы спектра катятся вверх сквозь огибающую чуть быстрее её самой
-        // разводы как бензин на воде: дважды искажённый шум, привязан к карточке и медленно течёт
-        float oil = fl.x;
-        float hueB = oil * 2.6 + d * 1.5 - time * .25 + light.w + micro * .02;
-        float hueA = oil * 2.6 - time * .16 + light.w * .5;
+        float caustic = fl.x;
+        float hueB = fl.y * .47 + d * .8 + light.w + micro * .02;
+        float hueA = fl.y * .33 + light.w * .5;
         float mx = light.z * exp(-dot(P - light.xy, P - light.xy) / (unit * unit * .03));
         // живой фон между проходами: мягкие перламутровые пятна медленно плывут вверх
         float amb = colorAmt * (.17 + .07 * sin(time * .65 + Pn.y * 4.));
@@ -372,12 +391,11 @@
           // складки, повёрнутые к свету, вспыхивают ярче
           float spec = clamp(.8 + dot(nrm, vec2(.25, -1.)) * 2.2, .35, 1.8);
 
-          // 1) радужный шлейф: у блика — светлый перламутр, к хвосту — глубокие сирень и маджента
-          vec3 deep = mix(vec3(.36, .27, .95), vec3(.9, .3, .72), .5 + .5 * sin(hueB * 6.283 + 1.));
-          vec3 Hk = mix(deep, HB, smoothstep(.05, .35, E));
-          float rib = .72 + .28 * cos(6.2832 * fract(hueB + bend) * 5.);   // ленты спектра
-          vec3 foil = Hk * E * 1.08 * rib * spec + HA * (amb + mx * .12);
-          col = screen(col, clamp(foil, 0., 1.) * mat * shim);
+          // Световые нити становятся ярче на складках и вблизи курсора.
+          float threads = caustic * (.42 * colorAmt + .72 * E + .6 * mx);
+          vec3 wash = HB * E * .42 + HA * amb * .46;
+          vec3 rays = mix(HB, vec3(.92, .99, 1.), caustic) * threads;
+          col = screen(col, clamp((wash + rays) * spec, 0., 1.) * mat * shim);
           // 2) белая рубашка: пастельный оттенок умножением (screen на белом ничего не даёт)
           col *= mix(vec3(1.), mix(HB, vec3(1.), .15), whiteM * E * .5) * mix(vec3(1.), HA, whiteM * (amb * 1.6 + mx * .25));
           // 3) кожа: только лёгкий перламутр
@@ -392,15 +410,9 @@
           // мягкое свечение вокруг ядра — чтобы читалось как свет, а не линия
           float glow = dot(amp, exp(-xc * xc / (2. * .045 * .045)));
           col = screen(col, mix(HB, vec3(1.), .55) * glow * mix(.14, .54, mat));
-          // белое пятно блика с радужным кольцом — как лампа, отражённая в голограмме; идёт с полосой или за мышью
-          float act = max(run.z, smoothstep(0., .05, band.w) * (1. - smoothstep(.9, 1., band.w)));
-          float cv = run.z > .01 ? run.x : band.z;
-          vec2 hp = mix(vec2(g.x + sin(time * .8 + (l ? 0. : 2.4)) * .13 * unit, bottom - cv * band.x), light.xy, clamp(light.z, 0., 1.));
-          float hd = length(P - hp) / unit;
-          float hot = exp(-hd * hd / .0035) * act;
-          float rd = (hd - .1) / .04;
-          float ring = exp(-rd * rd) * act;
-          col = screen(col, (vec3(.88) * hot + pearl(hd * 5. - time * .3 + oil) * ring * .62) * mix(.14, 1., max(mat, whiteM)));
+          vec2 delta = (P - light.xy) / unit;
+          float flare = exp(-abs(delta.x) * 15. - abs(delta.y) * 290.);
+          col = screen(col, vec3(.64,.9,1.) * (flare * light.z + mx * .24) * mix(.1, .9, mat));
 
           // 5) контурный свет изнутри силуэта
           float rim = c.a * clamp(1. - ax.b, 0., 1.);
@@ -416,7 +428,7 @@
           float spark = step(r3, .004 * colorAmt + .035 * glint + .01 * E) * (glint * (.6 + .4 * tw) + tw * .5 * colorAmt) * sp;
           col += spark * mix(vec3(1.), pearl(r1 * 5. + hueB * .3), .35) * (fabM + hairM * .3 + whiteM * .3);
 
-          // 7) шов: срезы светятся тонкой белой линией с радужной каймой, пока половины выходят
+          // 7) шов: срезы светятся тонкой белой линией с серебристой каймой, пока половины выходят
           float sa = smoothstep(0., .04, seam.z) * (1. - smoothstep(.75, 1., seam.z)) * smoothstep(0., .01, l ? clipS : clipB);
           float ds = max(0., l ? seam.x - seam.y * .5 - P.x : P.x - seam.x - seam.y * .5);
           vec3 sl = vec3(exp(-ds * ds / .9)) + pearl(ds * .05 + P.y / unit * .35 - time * .15) * exp(-ds / 5.) * .4;
@@ -425,7 +437,7 @@
           // 8) отсвет от логотипов: цветной логотип рядом подсвечивает ближайший край силуэта.
           // Гаусс по расстоянию, сильнее на контуре (rim), слабо по заливке — без ореола вокруг человека.
           vec3 bounce = vec3(0.);
-          for (int i = 0; i < 6; i++) {
+          for (int i = 0; i < 12; i++) {
             vec4 Lt = tl[i];
             if (Lt.w <= 0.) continue;
             vec2 dv = (P - Lt.xy) / Lt.z;
@@ -444,6 +456,7 @@
         halo = clamp(halo + (hash(P * dpr + fract(time) * 7.) - .5) / 255., 0., .62);
         vec3 hc = pearl(hueB + .12);
         outp += vec4(hc, 1.) * halo * (1. - outp.a);
+        outp = mix(dust,outp,resolve);
         o = outp;
       }`;
 
@@ -461,7 +474,7 @@
       for (const n of names) U[n] = gl.getUniformLocation(prog, n);
       return U;
     }
-    const U = program(FS, ['tS', 'tB', 'tF', 'aS', 'aB', 'fw', 'res', 'dpr', 'time', 'gS', 'gB', 'sizeS', 'sizeB', 'lod', 'sc', 'clipS', 'clipB', 'bottom', 'seam', 'band', 'run', 'light', 'tl', 'tc']);
+    const U = program(FS, ['tS', 'tB', 'tF', 'aS', 'aB', 'fw', 'res', 'dpr', 'time', 'gS', 'gB', 'sizeS', 'sizeB', 'lod', 'assembly', 'sc', 'clipS', 'clipB', 'bottom', 'seam', 'band', 'run', 'light', 'tl', 'tc']);
     const F = program(FFS, ['sz', 'fw', 'time']);
     if (!U || !F) return null;
     gl.useProgram(U.prog);
@@ -533,32 +546,14 @@
     const PERIOD = 2.1;
     const loop = { on: false, a: 0, t: 0 };
 
-    // Страховка для совсем слабых машин: если кадры стабильно не успевают (в среднем < ~50 к/с
-    // за секунду подряд), холст рендерится в меньшем разрешении — шагами по .25, не ниже 1×.
-    // На нормальном железе не срабатывает; после ресайза окна снова пробует полное.
-    const perf = { last: 0, t: 0, n: 0, warm: 0 };
-    let dprCut = 0;
     function resize() {
       const full = Math.min(devicePixelRatio || 1, 1.75);
-      dpr = Math.max(Math.min(full, 1), full - dprCut);
+      dpr = full;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       fieldSize();
-      perf.warm = 0;
+
       view.dirty = true;
     }
-    function watchPerf(now) {
-      const dt = now - perf.last;
-      perf.last = now;
-      if (dt <= 0 || dt > 250) { perf.t = perf.n = perf.warm = 0; return; }   // пауза, вкладка в фоне
-      if ((perf.warm += dt) < 400) return;                                     // первые кадры после старта не в счёт
-      perf.t += dt; perf.n++;
-      if (perf.t < 1000 || perf.n < 4) return;
-      const slow = perf.t / perf.n > 20.5;
-      perf.t = perf.n = 0;
-      if (slow && dpr > 1.01) { dprCut += .25; resize(); }
-    }
-    addEventListener('resize', () => { dprCut = 0; });
-
     stage.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse') return;
       const r = stage.getBoundingClientRect();
@@ -592,9 +587,9 @@
       if (loop.a > 0) loop.t += dt;
 
       const animating = dev > 0 || loop.a > 0;
-      if (!view.dirty && !animating) { perf.last = 0; return; }
+      if (!view.dirty && !animating) { return; }
       view.dirty = false;
-      watchPerf(performance.now());
+
 
       const s = G.s;
       // экранная точка глаз = точка привязки трансформации + сдвиг
@@ -614,7 +609,7 @@
       const ph = loop.t / PERIOD;
       const cA = c0 + (c1 - c0) * (ph % 1), cB = c0 + (c1 - c0) * ((ph + 0.5) % 1);
 
-      // 1) разводы бензина — в маленький атлас
+      // 1) световые нити — в маленький атлас
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
       gl.viewport(0, 0, FW * 2, FH);
       gl.useProgram(F.prog);
@@ -633,6 +628,7 @@
       gl.uniform4f(U.gB, eB[0], eB[1], G.B.ox, G.B.oy);
       gl.uniform2f(U.sizeS, G.S.w, G.S.h); gl.uniform2f(U.sizeB, G.B.w, G.B.h);
       gl.uniform4f(U.lod, Math.log2(texS / (G.S.h * s)), Math.log2(texB / (G.B.h * s)), texS, texB);
+      gl.uniform1f(U.assembly, sm(.0,.32,last));
       gl.uniform1f(U.sc, s);
       gl.uniform1f(U.clipS, G.clipS); gl.uniform1f(U.clipB, G.clipB);
       gl.uniform1f(U.bottom, G.bottom);

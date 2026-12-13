@@ -36,15 +36,15 @@
   const DIR = [Math.cos(TILT), Math.sin(TILT)];
   const UP = [DIR[1], -DIR[0]];
   const CONTACTS = [-(K + 1), -(K - 1), K - 1, K + 1];   // центр Луны в момент контакта, в радиусах Солнца
-  const BOUNDS = [0.26, 0.5, 0.75];                      // где начинается следующий этап
-  const STOPS = [0.13, 0.472, 0.625, 0.777];             // куда ведут кнопки этапов
+  const BOUNDS = [.135, .465, .78];                      // где начинается следующий этап
+  const STOPS = [.09, .345, .598, .847];             // куда ведут кнопки этапов
   const STILL = 0.625;                                   // кадр для reduced motion
 
   // Положение Луны вдоль пути от прокрутки: медленно у второго и третьего контактов,
   // чтобы чётки Бейли и вспышка не проскакивали за один оборот колеса.
   const moonAt = monotone(
-    [0, 0.03, 0.26, 0.4, 0.45, 0.475, 0.5, 0.625, 0.75, 0.778, 0.81, 0.87, 0.97, 1],
-    [-2.18, -2.14, -1.1, -0.42, -0.22, -0.158, -0.133, 0, 0.133, 0.152, 0.185, 0.5, 2.14, 2.18]
+    [0, .03, .15, .235, .29, .33, .38, .44, .49, .62, .72, .78, .84, .88, .92, .985, 1],
+    [-2.18,-2.14,-1.23,-.52,-.216,-.166,-.152,-.139,-.10,0,.098,.137,.152,.168,.34,2.14,2.18]
   );
 
   // ---------- схема ----------
@@ -82,6 +82,13 @@
   const labels = ['I', 'II', 'III', 'IV'].map((t) => { const el = make('text', {}, gLab); el.textContent = t; return el; });
 
   const renderer = E.create(canvas);
+  const art = !RM && renderer && window.RebisConstellation?.(stage);
+  if (art) {
+    gLines.setAttribute('mask', 'url(#pr-omask)');
+    gSun.setAttribute('mask', 'url(#pr-omask)');
+    gOrb.setAttribute('mask', 'url(#pr-omask)');
+    gOrbBack.removeAttribute('mask');
+  }
   stage.classList.add(renderer ? 'is-' + renderer.kind : 'is-lines');
 
   let G = null, dirty = true, lastP = -1, active = -1, night = false, totality = false;
@@ -100,6 +107,7 @@
     const at = (c, u = 0) => [sx + (DIR[0] * c + UP[0] * u) * rs, sy + (DIR[1] * c + UP[1] * u) * rs];
     G = { W, H, rs, sx, sy, at, tall, bx, by, bw, bh };
 
+    if (art) canvas.style.transformOrigin = svg.style.transformOrigin = sx+'px '+sy+'px';
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const [x0, y0] = at(-30), [x1, y1] = at(30);
     Object.entries({ x1: x0, y1: y0, x2: x1, y2: y1 }).forEach(([k, v]) => path.setAttribute(k, v.toFixed(1)));
@@ -151,12 +159,20 @@
   }
 
   // Где свет просачивается между неровным краем Луны и краем Солнца (координаты в радиусах Солнца)
+  // The lunar path is straight. Only the two opposing limbs can make contact.
+  const limbs = [-1,1].map(sign => {
+    const pc = Math.atan2(-sign*DIR[1],-sign*DIR[0]);
+    return Array.from({length:321}, (_,i) => {
+      const t=(i-160)*.004, ph=pc+t;
+      return { x:Math.cos(ph), y:Math.sin(ph), depth:Math.exp(-t*t*4)*E.valley(ph) };
+    });
+  });
   function leaks(mx, my, rug) {
-    const pc = Math.atan2(-my, -mx), runs = [];
+    const runs = [];
     let run = null, wx = 0, wy = 0, ws = 0;
-    for (let i = -160; i <= 160; i++) {
-      const ph = pc + i * 0.004, R = K - rug * Math.exp(-(i * 0.004) * (i * 0.004) * 4) * E.valley(ph);
-      const x = mx + R * Math.cos(ph), y = my + R * Math.sin(ph), rr = Math.hypot(x, y);
+    for (const point of limbs[mx*DIR[0]+my*DIR[1]<0 ? 0 : 1]) {
+      const R = K-rug*point.depth;
+      const x = mx + R * point.x, y = my + R * point.y, rr = Math.sqrt(x*x+y*y);
       const leak = 1 - rr;
       if (leak > 0) {
         const m = (rr + 1) / 2 / rr, w4 = leak * leak * leak * leak;
@@ -175,13 +191,14 @@
     const d = moonAt(p), ad = Math.abs(d);
     const w = 1 + ad - K;                                  // толщина серпа; меньше нуля — полная фаза
     const f = visible(ad);
-    const nightAmt = Math.min(sm(0.37, 0.475, p), 1 - sm(0.79, 0.9, p));
+    const hush = sm(.664,.74,p)*(1-sm(.78,.827,p));
+    const nightAmt = Math.min(sm(.185,.326,p), 1 - sm(.934,.996,p));
     const cool = sm(0.08, 0.9, 1 - f);
-    const light = Math.min(sm(0.36, 0.45, p), 1 - sm(0.84, 0.93, p));
-    const corona = 1 - sm(-0.008, 0.02, w);
+    const light = Math.min(sm(.195,.29,p), 1 - sm(.923,.988,p));
+    const corona = sm(.248,.365,p) * (1-sm(.863,.94,p)) * (1-hush);
     const rug = 1 - sm(0.025, 0.05, Math.abs(w));         // неровный край Луны нужен только у контактов II и III
     const glare = light * sm(-0.004, 0.02, w) * (0.35 + 0.65 * Math.sqrt(f));
-    const flash = sm(-0.016, -0.002, w) * (1 - sm(0.004, 0.05, w)) * (d > 0 ? 1 : 0.4) * light;
+    const flash = sm(.285,.368,p)*(1-sm(.385,.467,p))*.84 + sm(.789,.827,p)*(1-sm(.852,.915,p));
     const mx = d * DIR[0], my = d * DIR[1];
     beads.fill(0);
     let fpos = [sx - mx / (ad || 1) * rs, sy - my / (ad || 1) * rs];
@@ -199,12 +216,14 @@
       }
     }
     const moon = at(d);
+    const peak = Math.min(G.tall ? 1.53 : 1.92, G.bh*.415/(G.rs*K));
+    const zoom = art ? 1 + Math.max(0,peak-1)*sm(.145,.435,p)*(1-sm(.907,.997,p)) : 1;
     return {
-      p, d, w, f, sun: [sx, sy], moon, rs, km: K, rug, rugAng: Math.atan2(-my, -mx),
-      night: nightAmt, light, corona, glare, cool, stars: sm(0.55, 1, nightAmt), flash: flash * (0.96 + 0.04 * Math.sin(time * 13)),
+      p, zoom, hush, d, w, f, sun: [sx, sy], moon, rs, km: K, rug, rugAng: Math.atan2(-my, -mx),
+      night: nightAmt, light, corona, glare, cool, stars: sm(0.55, 1, nightAmt)*(1-hush), flash: flash * (.97 + .03 * Math.sin(time * 2.4)),
       fpos, beads, time,
-      planet: [G.planet[0], G.planet[1], sm(0.75, 1, nightAmt) * (0.85 + 0.15 * Math.sin(time * 2.3))],
-      animated: flash > 0.01 || beads[2] > 0
+      planet: [G.planet[0], G.planet[1], (1-hush) * sm(0.75, 1, nightAmt) * (0.85 + 0.15 * Math.sin(time * 2.3))],
+      animated: p > .12 && p < .975 && hush < .999
     };
   }
 
@@ -219,24 +238,51 @@
   }
 
   function apply(st) {
+    stage.style.setProperty('--quiet', st.hush.toFixed(3));
     const sky = E.sky(st.night, 0.2, st.cool);
     stage.style.setProperty('--sky', `rgb(${sky.join(',')})`);
-    const isNight = st.night > 0.53;
+    const isNight = st.night > .465 && st.p < .943;
+    // Keep the inactive steps legible even when the sky passes through mid-grey.
+    const dusk = sm(.06,.43,st.night)*(1-sm(.54,.96,st.night));
+    stage.style.setProperty('--dusk', dusk.toFixed(3));
     if (isNight !== night) { night = isNight; stage.classList.toggle('is-night', night); }
     // гравированный контур Солнца уступает место настоящему свету
-    const sunOp = RM ? 0.22 : clamp(1 - sm(0.38, 0.46, st.p) + sm(0.84, 0.93, st.p), 0, 1);
+    svg.style.opacity = (1-sm(.84,.923,st.p)).toFixed(3);
+    const sunOp = RM ? 0.22 : clamp(1 - sm(.19,.28,st.p) + sm(.945,.999,st.p), 0, 1);
     gSun.style.opacity = (sunOp * (1 - 0.6 * st.night)).toFixed(3);
-    gLines.style.opacity = (1 - 0.5 * st.night).toFixed(3);
+    gLines.style.opacity = ((1-st.hush)*(1-st.night)).toFixed(3);
+    gLab.style.opacity = (1-st.night).toFixed(3);
     const inner = (1 - st.night).toFixed(3);                // контакты II и III совпадают с диском Луны — ночью их не видно
     ghosts[1].style.opacity = inner; ghosts[2].style.opacity = inner; ticks.style.opacity = (0.7 * (1 - 0.6 * st.night)).toFixed(3);
     if (!RM) setActive(stepOf(st.p));
+    if (art) {
+      const zoom = st.zoom;
+      canvas.style.transform = svg.style.transform = 'scale('+zoom+')';
+      // Номера остаются в пределах схемы, а орбиты гаснут перед текстом.
+      if (G.labelZoom !== zoom) {
+        G.labelZoom = zoom;
+        const left = G.sx + (G.bx - G.sx) / zoom;
+        svg.style.maskImage = G.tall ? 'none' :
+          `linear-gradient(to right,transparent ${left-G.rs*.22}px,#000 ${left+G.rs*.45}px)`;
+        labels.forEach((label,i) => {
+          const [lx] = G.at(CONTACTS[i],K+.36);
+          const gap = i === 1 ? -6 : i === 2 ? 6 : 0;
+          label.setAttribute('dx', (lx-G.sx)*(1/zoom-1) + gap/zoom);
+        });
+        gLab.style.fontSize = clamp(G.rs * .21, 17, 30) / Math.sqrt(zoom) + 'px';
+      }
+      const x = G.sx + (st.moon[0]-G.sx)*zoom;
+      const y = G.sy + (st.moon[1]-G.sy)*zoom;
+      art.place(x,y,st.rs*K*zoom,st.rs*K*1.92);
+      art.draw(st.p,st.time);
+    }
 
     // орбиты прорисовываются с наступлением полной фазы, каждая следующая — чуть позже
     const tot = RM ? 1 : st.corona;
     // звук (js/micro.js, если включён): колокол при входе в полную фазу
-    if (!RM && tot > 0.9 && !totality) dispatchEvent(new CustomEvent('rebis:sound', { detail: 'chime' }));
+    if (!RM && tot > 0.9 && !totality && st.p < .67) dispatchEvent(new CustomEvent('rebis:sound', { detail: 'chime' }));
     totality = tot > 0.9 ? true : tot < 0.5 ? false : totality;
-    gOrb.style.opacity = (tot * 0.9).toFixed(3);
+    gOrb.style.opacity = (tot * (RM ? .9 : .38)).toFixed(3);
     omMoon.setAttribute('cx', st.moon[0].toFixed(1)); omMoon.setAttribute('cy', st.moon[1].toFixed(1));
     orbits.forEach((o, k) => {
       const t = clamp(tot * 1.5 - k * 0.22, 0, 1);
@@ -307,7 +353,12 @@
     if (!RM && (markBusy || dirty)) markBusy = moveMark(dt) || dirty;
     const moving = Math.abs(p - lastP) > 1e-5;
     if (moving) markBusy = true;
-    if (!moving && !dirty && !(G.animated && !RM)) return;
+    if (!moving && !dirty) {
+      if (document.hidden || RM) return;
+      if (art) art.draw(lastP,time);
+      if (renderer && G.animated) renderer.draw(compute(lastP,time));
+      return;
+    }
     lastP = p; dirty = false;
     const st = compute(p, RM ? 0 : time);
     G.animated = st.animated;
