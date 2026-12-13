@@ -1,14 +1,6 @@
 /*
-  Rebis — манифест → бабочка → световая волна → «Работы» → Morpho.
-  Одна сцена, один нормированный прогресс скролла (0…1), всё обратимо.
-
-  Сюжет по прогрессу:
-    0–.26   стеклянная линза едет над текстом, в ней — бабочка Morpho (живая: изредка раскрывает крылья);
-    .2–.42  бабочка вылетает из линзы, текст манифеста уходит, линза гаснет;
-    .42–.53 бабочка подлетает к центру, раскрывает крылья и планирует (крылья ровные — передача в WebGL
-            без скачка: та же картинка, то же аффинное преобразование);
-    .53–.8  контур крыла продолжается в световой дуге.
-    .8–1    свет замирает, появляются заголовок и подпись.
+  Rebis — манифест → бабочка → мозаика работ → Morpho.
+  Мозаика движется в координатах крыла. Её центральная плитка — первая обложка.
   Без WebGL или при reduced motion — обычные статичные секции.
 */
 (() => {
@@ -16,7 +8,7 @@
   const section = document.querySelector('.manifest');
   if (!section || document.documentElement.classList.contains('rm')) return;
   const canvas = section.querySelector('.mf-glass');
-  const gl = canvas.getContext('webgl2', { premultipliedAlpha: false });
+  const gl = canvas.getContext('webgl2', { premultipliedAlpha: false, antialias: false, depth: false });
   if (!gl) return;
   const UI = window.PENUMBRA_UI;
 
@@ -71,65 +63,6 @@
       color = vec4(glass, smoothstep(-1.,1.,edge) * alpha);
     }`;
 
-  // ---------- Погружение: бабочка → чешуйки → портрет ----------
-  const FS_DIVE = `#version 300 es
-    precision highp float;
-    uniform vec2 size;            // холст, px устройства
-    uniform vec2 view;            // сцена, css px
-    uniform vec4 fly;             // центр бабочки (css px), ширина бабочки (css px), поворот (рад, по часовой)
-    uniform float show;           // 1 — бабочка рисуется здесь (после передачи из DOM)
-    uniform float morph;          // 0…1 — свет собирается в дугу
-    uniform float land;           // 0…1 — камера остановилась
-    uniform vec2 mouse;           // параллакс от курсора, −.12…+.12
-
-    uniform sampler2D wingL, wingR, body;
-    uniform float closeUp;
-    out vec4 color;
-
-    // A polished edge and its internal reflections share a single curved profile.
-    vec3 arcLight(vec2 p) {
-      vec2 uv = p/view - mouse*.084;
-      float x = uv.x + .26*(1.-land);
-      float y = uv.y - .29 + .19*cos(3.55*x+.84) - .22*(1.-land);
-      float beam = exp2(-12.*pow(abs(x-.68+.43*(1.-morph)),2.));
-      float a = abs(y);
-      vec3 col = vec3(.012,.019,.034) + vec3(.028,.062,.105)*exp2(-a*4.);
-      col += vec3(.065,.24,.46)*exp2(-a*16.)*(.25+beam);
-      float inside = smoothstep(-.002,.002,y);
-      float caustic = abs(y-.012-.12*pow(abs(x-.69),2.));
-      col += vec3(.16,.42,.64)*exp2(-caustic*115.)*(.28+beam);
-      col += vec3(.26,.41,.58)*inside*exp2(-a*38.)*(.64+.35*cos(y*210.+x*5.));
-      col += vec3(.8,.94,1.)*exp2(-a*min(view.y,1100.)*.83)*(.35+beam);
-      col += vec3(.66,.83,1.)*exp2(-a*96.)*beam*beam;
-      col *= 1.-.72*smoothstep(.48,.84,uv.y);
-      return col;
-    }
-
-    // Бабочка в своих координатах: тот же раклад, что у DOM (.mf-morpho): крылья по половине, тело 7% по центру
-    vec4 butterfly(vec2 uv, vec2 warp){
-      if(uv.x<0. || uv.x>1. || uv.y<0. || uv.y>1.) return vec4(0.);
-      vec2 w = uv + warp;
-      vec4 c = w.x < .5 ? texture(wingL, vec2(w.x*2., w.y)) : texture(wingR, vec2(w.x*2.-1., w.y));
-      if(uv.x>.465 && uv.x<.535){ vec4 b = texture(body, vec2((uv.x-.465)/.07, uv.y)); c.rgb = mix(c.rgb, b.rgb, b.a); c.a = max(c.a, b.a); }
-      return c;
-    }
-
-    void main(){
-      vec2 p = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) * view.x / size.x;
-      if(show < .5 || morph >= 1.){ color = vec4(arcLight(p), 1.); return; }
-
-      // экран → координаты бабочки: обратный поворот (CSS rotate — по часовой при оси y вниз) и масштаб
-      vec2 d = p - fly.xy;
-      float cr = cos(fly.w), sr = sin(fly.w);
-      vec2 e = vec2(cr*d.x + sr*d.y, -sr*d.x + cr*d.y);
-      vec2 uv = e / vec2(fly.z, fly.z*6./7.) + .5;
-
-      vec4 wing = closeUp < 1. ? butterfly(uv,vec2(0.)) : vec4(0.);
-      if(closeUp <= 0.) { color=wing; return; }
-      vec3 col = mix(wing.rgb, arcLight(p), closeUp);
-      color = vec4(col,mix(wing.a,1.,closeUp));
-    }`;
-
   function compile(fs) {
     const program = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
@@ -144,32 +77,15 @@
     for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(program, i); u[info.name] = gl.getUniformLocation(program, info.name); }
     return { program, u };
   }
-  const PL = compile(FS_LENS), PD = compile(FS_DIVE);
-  if (!PL || !PD) return;
-
-  // текстуры: номер блока закреплён за каждой
-  const units = {};
-  function texture(name, unit, mips) {
-    const t = gl.createTexture();
-    units[name] = unit;
-    return (source) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      if (mips) gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    };
-  }
-  const setType = texture('typeMap', 0);
-
-  const setWingL = texture('wingL', 2, true), setWingR = texture('wingR', 3, true), setBody = texture('body', 4, true);
-  for (const P of [PL, PD]) {
-    gl.useProgram(P.program);
-    for (const k in P.u) if (k in units) gl.uniform1i(P.u[k], units[k]);
+  const PL = compile(FS_LENS);
+  if (!PL) return;
+  const typeMap = gl.createTexture();
+  function setType(source) {
+    gl.bindTexture(gl.TEXTURE_2D, typeMap);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   }
 
   const stage = section.querySelector('.mf-stage');
@@ -200,9 +116,139 @@
   const smooth = (a, b, v = progress) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const lerp = (a, b, t) => a + (b - a) * t;
 
-  // Точка на левом крыле, в которую ныряет камера (доли ширины/высоты бабочки) — синее поле переднего крыла
-  const TARGET = [0.25, 0.43];
   const HANDOFF = 0.53;
+
+  const mosaic = document.createElement('canvas');
+  mosaic.className = 'mf-puzzle';
+  mosaic.setAttribute('aria-hidden', 'true');
+  mosaic.hidden = true;
+  const tiles = mosaic.getContext('2d');
+  const atlas = new Image();
+  atlas.src = 'img/atlas.webp';
+  const previews = window.PENUMBRA.cases.slice(1,10).map(({slug}) => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.fetchPriority = 'low';
+    img.src = 'img/cases/' + slug + '.webp';
+    img.onload = () => { dirty = true; };
+    return img;
+  });
+  let firstSheet;
+  const focusX = .245, focusY = .32;
+  // Одна выборка цветов для сетки. Во время движения нет чтения пикселей.
+  const cells = [];
+  function prepareGrid() {
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 41;
+    const c = sample.getContext('2d');
+    c.drawImage(parts[0], 20.5 - focusX * 50, 20.5 - focusY * 50 * 6/7, 25, 50 * 6/7);
+    const pixels = c.getImageData(0,0,41,41).data;
+    for (let y=-20; y<=20; y++) for (let x=-20; x<=20; x++) {
+      const i = ((y+20)*41 + x+20)*4;
+      const [r,g,b,a] = pixels.subarray(i,i+4);
+      const noise = ((x*73 + y*139 + x*y*17) & 255) / 255;
+      const id = ((x+20)*59 + (y+20)*37 + 13) & 255;
+      cells.push({x,y,id,noise,alpha:a/255,color:'rgb('+r+','+g+','+b+')'});
+    }
+  }
+
+  function puzzle(span, cx, cy) {
+    const long = Math.max(width,height), short = Math.min(width,height);
+    const reveal = smooth(.595,.735);
+    const dive = smooth(.751,.985);
+    const cell = span / 50 * Math.pow(50 / 6.5, dive);
+    const relief = 1 - smooth(.735,.882);
+    const gap = Math.min(4, cell*.019) * (1-dive);
+    const show = smooth(.65,.733);
+    // Вписываем реальную обложку в центральную ячейку, затем снимаем обрезку.
+    const side = cell - gap;
+    const k = Math.min(1, side / short);
+    const dx = Math.max(0, (width - side/k)/2);
+    const dy = Math.max(0, (height - side/k)/2);
+    firstSheet.style.setProperty('--tile-origin',k === 1 ? '50% 0' : 'center');
+    firstSheet.style.setProperty('--tile-title',dive === 1 ? 'none' : Math.min(1,.83*side/(width*k)+.17*dive));
+    firstSheet.style.setProperty('--tile-meta',dive < .94 ? 'hidden' : 'visible');
+    firstSheet.style.setProperty('--tile-alpha',show);
+    firstSheet.style.setProperty('--tile-scale', k === 1 ? 'none' : k);
+    const curve = relief * side/k;
+    firstSheet.style.setProperty('--opening', dive === 1 ? 'none' :
+      `inset(${dy}px ${dx}px round ${curve*.055}px ${curve*.055}px ${curve*.32}px ${curve*.32}px)`);
+    mosaic.hidden = !reveal || dive === 1;
+    if (mosaic.hidden) return;
+    if (!mosaic.width || mosaic.width !== canvas.width || mosaic.height !== canvas.height) {
+      mosaic.width = canvas.width;
+      mosaic.height = canvas.height;
+    }
+    const ox = lerp(cx + (focusX-.5)*span, width/2, show);
+    const oy = lerp(cy + (focusY-.5)*span*6/7, height/2, show);
+    tiles.setTransform(scale,0,0,scale,0,0);
+    tiles.clearRect(0,0,width+1,height+1);
+    const fill = smooth(.672,.737);
+    if (fill) {
+      tiles.globalAlpha = fill;
+      tiles.fillStyle = '#0a1015';
+      tiles.fillRect(0,0,width+1,height+1);
+    }
+    // Один контур на все чешуйки кадра. Ряды перекрываются снизу вверх.
+    const pitch = 1 - .19*relief;
+    const nx = Math.min(20, Math.ceil(long/cell/2/pitch)+3);
+    const edge = new Path2D();
+    edge.moveTo(0,0);
+    edge.lineTo(1,0);
+    edge.lineTo(1-.025*relief,1-.34*relief);
+    edge.bezierCurveTo(1-.04*relief,1-.07*relief,.79,1-.04*relief,.5,1);
+    edge.bezierCurveTo(.21,1-.04*relief,.04*relief,1-.07*relief,.025*relief,1-.34*relief);
+    edge.closePath();
+    const sheen = tiles.createLinearGradient(0,0,.13,1);
+    sheen.addColorStop(0,'#000816e6');
+    sheen.addColorStop(.38,'#041d3980');
+    sheen.addColorStop(.8,'#15619938');
+    sheen.addColorStop(.975,'#69caff60');
+    sheen.addColorStop(1,'#daffffbb');
+    const color = 1-smooth(.651,.783);
+    const shade = 1 - .58*smooth(.684,.824);
+    for(let row=nx;row>=-nx;row--) for(let col=-nx;col<=nx;col++) {
+      const tile = cells[(row+20)*41+col+20];
+      const u = col + (row & 1)*.5*relief;
+      const left = ox + u*cell, top = oy + (row*pitch - .13*u*relief)*cell;
+      if (left < -cell || left > width+cell || top < -cell || top > height+cell) continue;
+      const pop = smooth(tile.noise*.42, .58+tile.noise*.42, reveal);
+      const sampleRow = Math.round(row*pitch - .13*u*relief);
+      const sample = cells[(sampleRow+20)*41+Math.round(u)+20] || tile;
+      const alpha = pop * lerp(sample.alpha > .93 ? 1 : 0,1,fill);
+      if (alpha < .015 || (!row && !col && show === 1)) continue;
+      const size = side * (.55 + .45*pop);
+      const x = left-size/2, y = top-size/2;
+      const unit = size*scale;
+      tiles.setTransform(unit,-.13*relief*unit,0,unit,x*scale,(y+.065*relief*size)*scale);
+      if (relief) {
+        tiles.save();
+        tiles.clip(edge);
+      }
+      tiles.globalAlpha = alpha * shade;
+      const project = Math.abs(row)<=1 && Math.abs(col)<=1 && (row || col)
+        ? previews[(row+1)*3+col+1] : null;
+      if (project?.naturalWidth) {
+        const d = Math.min(project.naturalWidth, project.naturalHeight);
+        tiles.drawImage(project,(project.naturalWidth-d)/2,(project.naturalHeight-d)/2,d,d,0,0,1,1);
+      } else {
+        const id = tile.id;
+        tiles.drawImage(atlas,(id%16)*128,Math.floor(id/16)*128,128,128,0,0,1,1);
+      }
+      if (color) {
+        tiles.globalAlpha = alpha*color*.78;
+        tiles.fillStyle = sample.color;
+        tiles.fillRect(0,0,1,1);
+      }
+      if (relief) {
+        tiles.globalAlpha = alpha*relief;
+        tiles.fillStyle = sheen;
+        tiles.fillRect(0,0,1,1);
+        tiles.restore();
+      }
+    }
+    tiles.globalAlpha = 1;
+  }
 
   function resize() {
     width = stage.clientWidth;
@@ -232,7 +278,7 @@
   // ---------- Живая бабочка (DOM до передачи) ----------
   // Положение бабочки = детерминированная траектория от прогресса + «живое» отклонение:
   // пружина с инерцией догоняет траекторию, крен от боковой скорости, подскок тела от взмахов.
-  // Отклонение плавно уходит в ноль к моменту передачи в WebGL — там всё снова зависит только от скролла.
+  // Отклонение плавно уходит в ноль к началу приближения — там всё снова зависит только от скролла.
   const fx = { x: 0, y: 0, vx: 0, vy: 0, phase: 0, freq: 1, amp: 0, t: 0, inited: false, shadow: -1 };
   function lensPos(p) {
     const portrait = width <= height;
@@ -311,35 +357,49 @@
     // DOM-бабочка до передачи
     if (!handed) {
       const B = flight(dt);
-      if (butterfly.style.visibility === 'hidden') butterfly.style.visibility = '';
       butterfly.style.width = B.small + 'px';
       butterfly.style.setProperty('--fold-l', B.foldL.toFixed(2) + 'deg');
       butterfly.style.setProperty('--fold-r', B.foldR.toFixed(2) + 'deg');
       butterfly.style.transform = `translate3d(${B.x.toFixed(2)}px,${B.y.toFixed(2)}px,0) translate(-50%,-50%) scale(${B.k.toFixed(4)}) rotate(${B.rot.toFixed(2)}deg)`;
-      // тень гаснет к передаче: в WebGL бабочку дальше несёт уже камера
+      // тень гаснет к передаче: дальше движется камера
       const sh = Math.round(B.live * 20) / 20;
       if (sh !== fx.shadow) { fx.shadow = sh; butterfly.style.filter = sh > 0 ? `drop-shadow(5px 16px 12px rgba(17,38,45,${(0.27 * sh).toFixed(3)}))` : 'none'; }
-    } else if (butterfly.style.visibility !== 'hidden') butterfly.style.visibility = 'hidden';
+    }
 
     if (dirty) {
       sheet.style.setProperty('--exit', smooth(.22,.42).toFixed(4));
-      work.style.setProperty('--title', smooth(.79,.925).toFixed(4));
-      work.style.setProperty('--entry', smooth(.84,.955).toFixed(4));
+      canvas.style.visibility = progress >= .5 ? 'hidden' : '';
+      butterfly.style.visibility = progress >= .737 ? 'hidden' : '';
+      if (!handed) {
+        firstSheet.style.setProperty('--tile-alpha',0);
+        mosaic.hidden = true;
+      }
     }
-
-    // погружение: зум в точку крыла по экспоненте, точка приходит в центр экрана
-    const e = smooth(HANDOFF, 0.8);
-    const closeUp = smooth(.607,.746);
-    const morph = smooth(.69,.832);
-    const land = smooth(.665,.936);
-    const needDive = handed || land > 0;
-    if (!dirty && !(moving && (handed || progress<.5))) return;
+    if (!dirty && !(moving && progress < .5)) return;
     dirty = false;
-
+    if (handed) {
+      const base = path(HANDOFF);
+      const e = smooth(HANDOFF,.75);
+      const home = base.small * base.k;
+      const span = home * Math.pow(Math.max(width,height)*6.5/home,e);
+      const offset = span - home * (1-smooth(.53,.65));
+      const x = width/2 + (.5-focusX)*offset;
+      const y = height/2 + (.5-focusY)*offset*6/7;
+      puzzle(span,x,y);
+      if (progress >= .737) return;
+      butterfly.style.width = base.small + 'px';
+      butterfly.style.filter = 'none';
+      fx.shadow = 0;
+      butterfly.style.setProperty('--fold-l','0deg');
+      butterfly.style.setProperty('--fold-r','0deg');
+      butterfly.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%) scale(${span / base.small})`;
+      return;
+    }
+    if (progress >= .5) return;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const lensAlpha = 1 - smooth(0.38, 0.5);
-    if (lensAlpha > 0 && !(needDive && morph >= 1)) {
+    if (lensAlpha > 0) {
       gl.useProgram(PL.program);
       const lens = lensPos(progress);
       const radius = lens.small;
@@ -353,42 +413,15 @@
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.disable(gl.SCISSOR_TEST);
     }
-    if (needDive) {
-      const P0 = path(HANDOFF);
-      const W0 = P0.small * P0.k;                       // ширина бабочки при передаче, css px
-      const Wz = Math.max(width, height) * 7.5;          // к концу погружения крыло шире экрана в разы
-      const Wd = W0 * Math.pow(Wz / W0, e);
-      const rot = P0.rot * (1 - e) * Math.PI / 180;
-      // точка-цель на экране: при передаче — где она есть, к концу — в центре
-      const tl = [(TARGET[0] - 0.5) * Wd, (TARGET[1] - 0.5) * Wd * 6 / 7];
-      const t0 = [P0.x + (TARGET[0] - 0.5) * W0, P0.y + (TARGET[1] - 0.5) * W0 * 6 / 7];
-      const ee = e * e * (3 - 2 * e);
-      const S = [lerp(t0[0], width * 0.5, ee), lerp(t0[1], height * 0.5, ee)];
-      const cr = Math.cos(rot), sr = Math.sin(rot);
-      const cx = S[0] - (cr * tl[0] - sr * tl[1]), cy = S[1] - (sr * tl[0] + cr * tl[1]);
-      gl.useProgram(PD.program);
-      const u = PD.u;
-      gl.uniform2f(u.size, canvas.width, canvas.height);
-      gl.uniform2f(u.view, width, height);
-      gl.uniform4f(u.fly, cx, cy, Wd, rot);
-      gl.uniform1f(u.show, handed ? 1 : 0);
-      gl.uniform1f(u.morph, handed ? morph : 1);
-      gl.uniform1f(u.land, land);
-      gl.uniform1f(u.closeUp, closeUp);
-      gl.uniform2f(u.mouse, mouseX, mouseY);
-
-
-      if (closeUp < 1) gl.enable(gl.BLEND);
-      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.disable(gl.BLEND);
-    }
   }
 
-  const ready = Promise.all([document.fonts.ready,...parts.map(part=>part.decode())]).then(() => {
-    setWingL(parts[0]); setWingR(parts[1]); setBody(parts[2]);
+  const ready = Promise.all([document.fonts.ready,atlas.decode(),...parts.map(part=>part.decode())]).then(() => {
 
-    stage.append(butterfly);
+
+    firstSheet = document.querySelector('.dp-morpho .dp-sheet');
+    if (!firstSheet) return;
+    prepareGrid();
+    stage.append(butterfly,mosaic);
     work.removeAttribute('id');
     anchor.id = 'work';
     section.classList.add('is-optical');
@@ -402,12 +435,19 @@
       if (e.pointerType === 'mouse') { targetX = (e.clientX / width - 0.5) * 0.24; targetY = (e.clientY / height - 0.5) * 0.24; }
     }, { passive: true });
     stage.addEventListener('pointerleave', () => { cursor.in = false; targetX = targetY = 0; });
-    const update = (self) => { progress = self.progress; dirty = true; };
+    const update = (self) => {
+      progress = self.progress;
+      dirty = true;
+      // При прыжке по меню секция может оказаться за экраном до следующего кадра.
+      if (progress === 1 || progress === 0) draw();
+    };
     const trigger = ScrollTrigger.create({ trigger: section, start: 'top top', end: 'bottom bottom', onUpdate: update, onRefresh: update });
     // кадр — только пока секция на экране
     const stop = UI.watchSection(section, draw);
     canvas.addEventListener('webglcontextlost', () => {
       butterfly.remove();
+      mosaic.remove();
+
       trigger.kill();
       observer.disconnect();
       stop();

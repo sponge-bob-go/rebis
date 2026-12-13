@@ -358,8 +358,8 @@
     const mobile = innerWidth / innerHeight < 1;
 
     // 1. Въезд: лист приходит со скруглёнными углами, картинка обложки отстаёт
-    const inn = scene.enter;
-    const R = (1 - inn) * (mobile ? 28 : 56);
+    const inn = scene.project.slug === 'morpho' && document.querySelector('.manifest.is-optical') ? 1 : scene.enter;
+    const R = scene.project.slug === 'morpho' ? 0 : (1 - inn) * (mobile ? 28 : 56);
 
     // 2. Уход: лист уменьшается и темнеет под следующей главой
     const ex = scene.exit;
@@ -555,7 +555,7 @@
     });
   });
   ScrollTrigger.create({
-    trigger: section, start: 'top 60%', end: 'bottom 40%',
+    trigger: section, start: 'top -20%', end: 'bottom 40%',
     onToggle: (self) => hud.classList.toggle('is-in', self.isActive)
   });
 
