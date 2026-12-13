@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+  // Телефоны и планшеты получают отдельную лёгкую версию (m.html). Обычная версия на них: index.html?desktop
+  if (matchMedia('(hover: none) and (pointer: coarse)').matches && !/[?&]desktop\b/.test(location.search)) location.replace('m.html' + location.hash);
+</script>
 <title>Rebis — сайты для компаний, которым важно, какими их видят</title>
 <meta name="description" content="Rebis — студия Богдана и Сергея. Проектируем и разрабатываем сайты и цифровые продукты для крупных компаний.">
 <meta name="theme-color" content="#F4F4F2">
@@ -17,7 +21,7 @@
 <link rel="preload" href="img/bogdan.webp" as="image">
 <link rel="preload" href="img/atlas.webp" as="image">
 <link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/site.css?v=acd572ddc3">
+<link rel="stylesheet" href="css/site.css">
   <link rel="stylesheet" href="css/cover.css">
 <link rel="stylesheet" href="css/dive.css">
 <link rel="stylesheet" href="css/process.css">
@@ -99,7 +103,11 @@
         <p class="mf-sign"><i>Богдан и Сергей,</i> основатели Rebis</p>
       </section>
       <section id="work" class="work-intro" aria-labelledby="work-h">
-        <h2 class="wi-h" id="work-h">Работы<sup>(0<span id="wi-n">5</span>)</sup></h2>
+        <h2 class="wi-h" id="work-h">Работы</h2>
+        <div class="wi-side">
+          <p class="wi-lead">Пять проектов крупным планом. Листайте, чтобы рассмотреть детали, или откройте любой сайт вживую.</p>
+          <p class="wi-count"><b id="wi-n">5</b> проектов крупно, <b id="wi-all">11</b> в&nbsp;общем списке</p>
+        </div>
       </section>
       <canvas class="mf-glass" aria-hidden="true"></canvas>
     </div>
@@ -115,7 +123,7 @@
   <section class="nm" id="index" aria-labelledby="nm-h">
     <header class="nm-head">
       <h2 class="nm-h" id="nm-h"><span data-ink="l">Все работы</span></h2>
-      <p class="nm-k"><span id="nm-n">11</span> сайтов. Исследуйте их в пространстве или переключайтесь между списком и сеткой внизу. Нажмите на проект, чтобы открыть сайт вживую.</p>
+      <p class="nm-k"><span id="nm-n">11</span> сайтов. Нажмите на название, чтобы открыть сайт вживую, или смотрите их сеткой и пространством — переключатель внизу.</p>
     </header>
     <ul class="nm-list" id="nm-list"></ul>
   </section>
@@ -182,9 +190,9 @@
       <div class="ct-actions" id="ct-actions"></div>
     </div>
     <div class="ct-cover" aria-hidden="true">
-      <p class="ct-word">REBIS</p>
-      <canvas class="ct-type"></canvas>
-      <canvas class="ct-water"></canvas>
+      <p class="ct-word" data-ink="l">REBIS</p>
+      <img class="ct-p ct-pb" src="img/bogdan.webp" alt="" loading="lazy">
+      <img class="ct-p ct-ps" src="img/sergey.webp" alt="" loading="lazy">
     </div>
     <footer class="ct-foot">
       <span>© 2026 Rebis</span>
@@ -214,14 +222,12 @@
 <script src="js/cover.js"></script>
 <script src="js/main.js"></script>
 <script src="js/nav.js"></script>
-<script src="js/lens.js?v=932b624a59"></script>
-<script src="js/case-transitions.js?v=029fce49f5"></script>
-  <script src="js/dive.js?v=111b6c93ea"></script>
+<script src="js/lens.js"></script>
+<script src="js/case-transitions.js"></script>
+  <script src="js/dive.js"></script>
 <script src="js/eclipse.js"></script>
-<script src="js/constellation.js"></script>
 <script src="js/process.js"></script>
 <script src="js/finale.js"></script>
-<script src="js/water.js"></script>
 <script src="js/names.js"></script>
 <script src="js/gallery.js"></script>
 <script src="js/micro.js"></script>

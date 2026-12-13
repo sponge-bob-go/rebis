@@ -290,7 +290,6 @@
   uniform vec3 uCam;            // xy — точка схода (css px), z — фокусное расстояние
   uniform vec3 uLight;          // источник света над курсором: xy (css px), высота
   uniform vec4 uBurst;          // xy — точка нажатия, zw — смещение курсора от неё (облако следует за мышью)
-  uniform float uFlight;
   uniform float uLift;          // высота «мембраны» 1.0 в css px
   uniform float uPass;          // 0 — тени, 1 — плитки
   uniform float uSpeed;         // скорость курсора 0..1: сила бликов
@@ -349,16 +348,6 @@
     float z=lift + sig*(26.+300.*depth);
     ang+=vec3((h4-.5)*1.3, (h3-.5)*1.3, (h5-.5)*.5)*sig;
     float sc=s*(1.-.18*clamp(sig,0.,1.));
-    if(uFlight>0.){
-      vec2 ray=tc-uView*.5;
-      float travel=uFlight*(.46+.96*depth);
-      z+=uCam.z*travel;
-      if(z>=uCam.z*.94){ cull(); return; }
-      off+=travel*(ray*.11+vec2(-ray.y,ray.x)*.22+(vec2(h4,h5)-.5)*tsz*2.);
-      ang+=travel*vec3((h4-.5)*2.6,(h5-.5)*2.3,.24);
-      sc*=1.-smoothstep(.76,.94,z/uCam.z);
-      if(sc<.005){ cull(); return; }
-    }
     mat3 R=rot(ang);
     vec3 n=R*vec3(0.,0.,1.);
 
@@ -550,7 +539,7 @@
     return t;
   }
 
-  let W = 0, H = 0, DPR = 1, mask = [null, null], down = null, maskW = 0, maskH = 0;
+  let W = 0, H = 0, DPR = 1, quality = 1, mask = [null, null], down = null, maskW = 0, maskH = 0;
   const DW = 48, DH = 30; const downPx = new Uint8Array(DW * DH * 4);
   let sizes, sizesKey, texS, texB, texW, texA, wordCanvas;
 
@@ -640,7 +629,7 @@
 
   let mob = false;
   function setCanvasSize() {
-    const d = DPR;
+    const d = DPR * quality;
     const cw = Math.round(W * d), ch = Math.round(H * d);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   }
@@ -790,7 +779,6 @@
     return true;
   }
 
-  const introLabels = document.querySelectorAll('[data-in]');
   const hintA = $('#hint-a'), hintB = $('#hint-b');
   let usedHold = false, painted = 0;
 
@@ -800,11 +788,22 @@
     return [ex - base.fx * w, ey - base.fy * h, w, h];
   }
 
+  // подстройка разрешения под скорость устройства
+  const perf = { acc: 0, n: 0 };
+  function adapt(dt) {
+    perf.acc += dt; perf.n++;
+    if (perf.n < 40) return;
+    const avg = perf.acc / perf.n; perf.acc = 0; perf.n = 0;
+    const minQ = clamp(.8 / DPR, .55, 1);
+    if (avg > 1 / 48 && quality > minQ) { quality = Math.max(minQ, quality * 0.85); setCanvasSize(); }
+    else if (avg < 1 / 58 && quality < 1) { quality = Math.min(1, quality * 1.08); setCanvasSize(); }
+  }
+
   let heroHeight = heroEl.offsetHeight;
   addEventListener('resize', () => { heroHeight = heroEl.offsetHeight; });
-
+  let lastDraw = 0;
   function loop(t) {
-    if (st.introDone && (scrollY > heroHeight + 10 || window.PENUMBRA_UI.paused)) {
+    if (st.introDone && scrollY > heroHeight + 10) {
       running = false;
       return;
     }
@@ -853,9 +852,11 @@
     const moving = (ptr.has && idle < 0.4) || ghostOn;
     // рисуем, только если что-то меняется
     const busy = !st.introDone || st.wordIn < 1 || moving || ptr.down || st.hold > 0 || Math.abs(st.hold - hOld) > 1e-4 ||
-      Math.abs(sOld - st.scrollS) > 1e-5 || Math.abs(pOld - st.par[0] - st.par[1]) > 2e-4 || (sp <= .05 && st.cover > 0.0015) || now < simUntil || dirty > 0;
-    if (!busy) return;
+      Math.abs(sOld - st.scrollS) > 1e-5 || Math.abs(pOld - st.par[0] - st.par[1]) > 2e-4 || st.cover > 0.0015 || now < simUntil || dirty > 0;
+    if (!busy) { perf.acc = 0; perf.n = 0; return; }
     if (dirty > 0) dirty--;
+    if (t - lastDraw < 150) adapt(dt);
+    lastDraw = t;
     frame++;
 
     const spreadK = smooth(0.0, 0.75, sp);
@@ -969,17 +970,12 @@
     gl.uniform3f(ut.uCam, st.cam[0], st.cam[1], 1400);
     gl.uniform3f(ut.uLight, st.sun[0], st.sun[1], 220);
     gl.uniform4f(ut.uBurst, ptr.bx, ptr.by, st.cam[0] - ptr.bx, st.cam[1] - ptr.by);
-    const flight = smooth(.18, .99, sp);
-    gl.uniform1f(ut.uFlight, flight);
     gl.uniform1f(ut.uLift, L.mobile ? 9 : 12);
     gl.uniform1f(ut.uSpeed, st.speed);
     const n = sizes.w * 2 * sizes.h * 2;
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    // Even the lowest tile clears the shadow cutoff at this depth.
-    if (flight < .45) {
-      gl.uniform1f(ut.uPass, 0);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-    }
+    gl.uniform1f(ut.uPass, 0);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     gl.uniform1f(ut.uPass, 1);
@@ -987,7 +983,7 @@
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
 
     // ---- маленькая маска: подписи и «спит ли сцена» ----
-    if (!fence && sp <= .05 && frame % 5 === 0) {
+    if (!fence && frame % 5 === 0) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, down.fb); gl.viewport(0, 0, DW, DH);
       gl.useProgram(P.down.p); const ud = P.down.u;
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, mask[cur].tex); gl.uniform1i(ud.uMask, 0);
@@ -1022,14 +1018,12 @@
       tg.txt.style.textAlign = dir < 0 ? 'right' : 'left';
     }
 
-    if (st.introDone && (sp !== sOld || dirty > 0)) {
-      const opacity = (1 - smooth(.05,.35,sp)).toFixed(3);
-      introLabels.forEach(el => { if (el.style.opacity !== opacity) el.style.opacity = opacity; });
-    }
     if (frame % 10 === 0) {
       hintA.style.opacity = painted > 900 ? '.45' : '1';
       hintB.style.opacity = usedHold ? '0' : (painted > 600 ? '.9' : '.6');
       curL.style.opacity = painted > 400 || sp > 0.02 ? '0' : '1';
+      const fadeUi = 1 - smooth(0.05, 0.35, sp);
+      if (st.introDone) document.querySelectorAll('[data-in]').forEach((el) => { el.style.opacity = fadeUi.toFixed(3); });
     }
   }
 
@@ -1042,7 +1036,6 @@
     }
   }
   window.addEventListener('resize', () => { resize(); resume(); });
-  document.addEventListener('rebis:visibility', () => { if (!window.PENUMBRA_UI.paused) resume(); });
   window.addEventListener('scroll', resume, { passive: true });
   resize();
 })();

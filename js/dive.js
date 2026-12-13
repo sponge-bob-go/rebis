@@ -97,18 +97,6 @@
   }
 
   // ---------- Разметка ----------
-  const plates = {
-    morpho: ['cases/morpho/assets/art/morpho-valley-canopy.webp'],
-    versana: ['cases/versana/img/kitchen.png', 'cases/versana/img/wardrobe.png'],
-    sds: Array(2).fill('img/cases/full/sds-m.webp'),
-    'calypso-studio': ['cases/calypso-studio/img/calla.jpg', 'cases/calypso-studio/img/editorial-1024.jpg'],
-    'tandem-site': ['chrome-wide-1500', 'kiwi-420', 'summer-640', 'lemon-640', 'coral-wide-960'].map(n => 'cases/tandem-site/img/' + n + '.webp')
-  };
-  function scenery(slug) {
-    return (plates[slug] || []).map(src =>
-      '<img alt="" decoding="async" loading="lazy" src="' + src + '">').join('');
-  }
-
   const scenes = projects.map((project, index) => {
     const article = document.createElement('article');
     article.className = `dp-p dp-${project.slug}${index % 2 ? ' dp-flip' : ''}`;
@@ -128,6 +116,7 @@
           <div class="dp-win">
             <div class="dp-tilt">
               <div class="dp-screen" data-cursor="Открыть ↗">
+                <div class="dp-bar" aria-hidden="true"><i></i><i></i><i></i><span>${project.title.toLowerCase().replace(/\s+/g, '-')}.ru</span></div>
                 <div class="dp-view" aria-hidden="true">
                   <picture>
                     <source media="(max-aspect-ratio:1/1)" srcset="img/cases/full/${project.slug}-m.webp">
@@ -137,7 +126,7 @@
                 <i class="dp-glare" aria-hidden="true"></i>
               </div>
             </div>
-            <div class="dp-art" aria-hidden="true">${scenery(project.slug)}</div>
+            <div class="dp-phone" aria-hidden="true"><i><img alt="" decoding="async" src="img/cases/full/${project.slug}-m.webp"></i></div>
           </div>
           <i class="dp-shade" aria-hidden="true"></i>
           <div class="dp-cover" aria-hidden="true">
@@ -155,7 +144,7 @@
       project, index, article,
       sheet: q('.dp-sheet'), backdrop: q('.dp-bg'), ghost: q('.dp-ghost'), copy: q('.dp-copy'),
       win: q('.dp-win'), tilt: q('.dp-tilt'), screen: q('.dp-screen'), view: q('.dp-view'),
-      glare: q('.dp-glare'), art: q('.dp-art'),
+      glare: q('.dp-glare'), phone: q('.dp-phone'), phoneImg: q('.dp-phone img'),
       shade: q('.dp-shade'), cover: q('.dp-cover'), coverBg: q('.dp-cover-bg'), coverT: q('.dp-cover-t'),
       coverLetters: [...article.querySelectorAll('.dp-cover-t span')],
       coverK: q('.dp-cover-k'), coverS: q('.dp-cover-s'),
@@ -163,15 +152,11 @@
       progress: 0, enter: reduced ? 1 : 0, exit: 0, position: 0, y: null,
       frame: null, ready: false, height: 0, maxScroll: 0, rect: null, on: false, visible: false, dirty: true
     };
-    if (!reduced) {
-      scene.covered = true;
-      scene.sheet.classList.add('covered');
-    }
     scene.observer = new ResizeObserver(() => measure(scene));
     // живой сайт главы переезжает в окно «вживую» без перезапуска (js/main.js) и возвращается обратно
     const lend = () => (scene.ready && scene.frame ? {
       frame: scene.frame, ready: true, screen: scene.screen, view: scene.view,
-      take() { setPlay(scene, true); scene.lent = true; },
+      take() { scene.lent = true; },
       targetY: () => targetY(scene),
       give() { scene.lent = false; fit(scene); scene.dirty = true; }
     } : null);
@@ -248,8 +233,6 @@
   }
   // Пауза превью: сайт в невидимом или закрытом обложкой окне не крутит свои анимации (js/preview-guest.js)
   function setPlay(scene, play) {
-    if (scene.lent) return;
-    play = play && !window.PENUMBRA_UI.paused;
     if (!scene.frame || !scene.ready || scene.playing === play) return;
     scene.playing = play;
     try { scene.frame.contentWindow.postMessage({ rebis: 'preview', state: play ? 'play' : 'pause' }, location.origin); } catch (error) { scene.playing = null; }
@@ -281,9 +264,9 @@
     pump();
   }
   function pump() {
-    if (mounting || !mountQueue.length || window.PENUMBRA_UI.paused) return;
+    if (mounting || !mountQueue.length) return;
     calm(() => {
-      if (mounting || window.PENUMBRA_UI.paused) return;
+      if (mounting) return;
       const scene = mountQueue.shift();
       if (!scene) return;
       if (scene.frame || !scene.near || !shouldMount(scene)) { pump(); return; }
@@ -333,7 +316,7 @@
     const w = scene.win, s = scene.sheet;
     const l = w.offsetLeft, t = w.offsetTop;
     scene.rect = { l, t, r: s.clientWidth - l - w.offsetWidth, b: s.clientHeight - t - w.offsetHeight, w: w.offsetWidth, h: w.offsetHeight };
-    scene.radius = parseFloat(getComputedStyle(scene.screen).borderTopLeftRadius) || 0;
+    scene.radius = parseFloat(getComputedStyle(scene.screen).borderTopLeftRadius) || 14;
     if (scene.scenario?.layout) scene.scenario.layout(scene);
     scene.dirty = true;
   }
@@ -358,8 +341,8 @@
     const mobile = innerWidth / innerHeight < 1;
 
     // 1. Въезд: лист приходит со скруглёнными углами, картинка обложки отстаёт
-    const inn = scene.project.slug === 'morpho' && document.querySelector('.manifest.is-optical') ? 1 : scene.enter;
-    const R = scene.project.slug === 'morpho' ? 0 : (1 - inn) * (mobile ? 28 : 56);
+    const inn = scene.enter;
+    const R = (1 - inn) * (mobile ? 28 : 56);
 
     // 2. Уход: лист уменьшается и темнеет под следующей главой
     const ex = scene.exit;
@@ -402,9 +385,8 @@
     }
 
     // Непрозрачная обложка полностью закрывает окно до начала сжатия.
-    const covered = c === 0;
-    // Morpho's rectangular mask encloses the entire iframe until the crossfade.
-    scene.covered = covered || (scene.project.slug === 'morpho' && fade === 0);
+    const covered = inn < .84 && c === 0;
+    scene.covered = covered;
     scene.sheet.classList.toggle('covered', covered);
     if (covered && !scene.on && scene.position === 0) return;
 
@@ -419,42 +401,19 @@
     const live = fade;
     const tiltK = mobile ? 0 : live * (1 - ex);
     const rx = (-my * 5 * tiltK).toFixed(2), ry = (mx * 7 * tiltK).toFixed(2);
-    const lift = -Math.max(0, p - 0.2) * (mobile ? 0 : 7);
+    const lift = -Math.max(0, p - 0.2) * (mobile ? 3 : 7);
+    scene.tilt.style.transform = `translate3d(${(mx * 10 * tiltK).toFixed(1)}px,${lift.toFixed(2)}vh,0) rotateX(${rx}deg) rotateY(${ry}deg)`;
     scene.glare.style.transform = `translate3d(${mx * 40}%,${my * 40}%,0)`;
     scene.glare.style.opacity = (0.16 * tiltK).toFixed(3);
 
+    // 6. Телефон: быстрый передний слой, мобильная версия листается синхронно
+    const ph = range(0.16, 0.3, p);
+    scene.phone.style.opacity = ph.toFixed(3);
+    scene.phone.style.transform = `translate3d(${(mx * 26 + (1 - ph) * 40 * (scene.index % 2 ? -1 : 1)).toFixed(1)}px,${((0.55 - p) * 22 + my * 1.8).toFixed(2)}vh,0) rotate(${((scene.index % 2 ? -1 : 1) * (4 - 3 * ph) + mx * 2).toFixed(2)}deg)`;
     scene.position = clamp((p - 0.2) / 0.7);
-    const t = scene.position, reveal = range(.16, .29, p);
-    const strength = mobile ? .35 : 1;
-    const arrival = (1 - inOut(range(.16,.36,p))) * fade * strength;
-    let camera = '', art = '';
-    switch (scene.project.slug) {
-      case 'morpho':
-        camera = `rotateX(${-12 * arrival}deg) scale(${1 + .085 * Math.sin(Math.PI * t) * strength})`;
-        art = `translate3d(${-mx * 2}%,${18 - 24 * t}%,0)`;
-        break;
-      case 'versana':
-        camera = `rotateY(${(t - .5) * 13 * reveal * strength + 23 * arrival}deg)`;
-        art = `translate3d(0,${(t - .5) * 16}%,0)`;
-        break;
-      case 'sds':
-        camera = `translateX(${-10 * arrival}%) rotate(${-3 * reveal * Math.cos(t * Math.PI)}deg)`;
-        art = `rotate(${5 - t * 10}deg)`;
-        scene.art.firstElementChild.style.transform = `translateY(${-t * 65}%)`;
-        scene.art.lastElementChild.style.transform = `translateY(${(t - 1) * 65}%)`;
-        break;
-      case 'calypso-studio':
-        camera = `rotate(${-7 * arrival}deg) scale(${1 - .16 * arrival}) translate3d(${(t - .5) * 6 * reveal * strength}%,0,0)`;
-        art = `translate3d(0,${(t - .5) * -18}%,0) rotate(${-5 + t * 8}deg)`;
-        break;
-      case 'tandem-site':
-        camera = `translateY(${12 * arrival}%) rotateX(${18 * arrival}deg) scale(${1 + .04 * Math.sin(t * Math.PI)})`;
-        art = `translate3d(${-36 * t}%,0,0)`;
-        break;
-    }
-    scene.art.style.opacity = reveal.toFixed(3);
-    scene.art.style.transform = art;
-    scene.tilt.style.transform = `translate3d(${mx * 10 * tiltK}px,${lift}vh,0) ${camera} rotateX(${rx}deg) rotateY(${ry}deg)`;
+    // background-position в процентах смещает на долю разности высот.
+    const shift = (scene.position * 62).toFixed(2);
+    scene.phoneImg.style.transform = `translate3d(0,calc(${shift}cqh - ${shift}%),0)`;
 
     // 7. Подписи: ведут себя как средний слой
     scene.copy.style.transform = `translate3d(${(mx * -8).toFixed(1)}px,${((0.5 - p) * 6 + my * -0.6).toFixed(2)}vh,0)`;
@@ -537,10 +496,6 @@
     });
     function sync(self) {
       scene.near = self.isActive;
-      if (!reduced && scene.project.slug === 'morpho') {
-        scene.article.classList.toggle('prepare-cover', scene.near);
-        if (scene.near && !scene.visible && self.direction > 0) render(scene);
-      }
       // Первая глава остаётся загруженной, пока страница выше неё: к ней приходят чаще всего.
       if (!scene.near) {
         if (index !== 0 || reduced || self.progress === 1) { if (reduced) unload(scene); else requestUnload(scene); }
@@ -555,16 +510,12 @@
     });
   });
   ScrollTrigger.create({
-    trigger: section, start: 'top -20%', end: 'bottom 40%',
+    trigger: section, start: 'top 60%', end: 'bottom 40%',
     onToggle: (self) => hud.classList.toggle('is-in', self.isActive)
   });
 
   let velocity = 0;
   const root = document.documentElement;
-  document.addEventListener('rebis:visibility', () => {
-    if (!window.PENUMBRA_UI.paused) pump();
-    for (const s of scenes) setPlay(s, s.visible && !s.covered);
-  });
   function frame() {
     // открыт живой сайт (js/main.js): страница под окном неподвижна, главы не пересчитываем
     if (root.classList.contains('is-live')) return;
@@ -578,16 +529,12 @@
     let changed = false;
     for (const s of scenes) {
       if (s.near && !s.frame && shouldMount(s)) requestMount(s);
+      setPlay(s, s.visible && !s.covered && !document.hidden);
       if (!s.visible) continue;
       // живые сценарии обложки (пыльца, блик) — каждый кадр, пока обложка на экране
-      const liveCover = s.scenario?.live && s.cover.style.visibility !== 'hidden' && s.enter > 0;
-      if (liveCover && !s.scenario.animate) s.dirty = true;
+      if (s.scenario?.live && s.cover.style.visibility !== 'hidden' && s.enter > 0) s.dirty = true;
       if (s.dirty) changed = true;
       if (s.dirty || moving) { s.dirty = false; render(s); }
-      if (s.scenario?.animate && s.cover.style.visibility !== 'hidden' && s.enter > 0) {
-        s.scenario.animate(s, performance.now() / 1000);
-      }
-      setPlay(s, !s.covered && !document.hidden);
     }
     if (changed) hudUpdate();
     flushUnloads();
