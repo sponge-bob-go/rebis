@@ -6,7 +6,12 @@
   (при изменении размера) в текстуру; каждый кадр накладывает на неё небо, Луну и вспышки.
   Без WebGL2 — упрощённая версия на canvas 2D с тем же интерфейсом.
 
-  REBIS_ECLIPSE.create(canvas) → { kind, resize(W, H, rs), draw(state) } или null.
+  Скорость. Основной проход может считаться в уменьшенном буфере (setScale: во время прокрутки и
+  на слабых машинах), затем растягивается на холст; когда сцена стоит — полное разрешение.
+  Пыль на слабых машинах (setScale(k, true)) рисуется в буфер половинного разрешения.
+  Потеря контекста WebGL обрабатывается: после восстановления всё собирается заново.
+
+  REBIS_ECLIPSE.create(canvas) → { kind, resize(W, H, rs), draw(state), setScale?(k) } или null.
   state: sun [x, y], moon [x, y] (css px), rs — радиус Солнца, km — радиус Луны в радиусах Солнца,
          night, light, corona, glare, flash (0…1), fpos [x, y], beads Float32Array(32), planet [x, y, a], time,
          cool — «стальной» свет частной фазы (0…1), stars — звёзды ночного неба (0…1).
@@ -18,6 +23,13 @@
   // перед полной фазой свет холодеет и сереет: тени резче, цвета блекнут — бумага уходит в сталь
   const COOL = [198, 205, 218];
   const DPR_MAX = 1.75;
+  // флаги эффектов: всё включено, любой можно выключить в js/config.js (PENUMBRA.eclipse)
+  const FX = Object.assign({ coronaFlow: true, prominences: true, shadowFront: true, shadowBands: true,
+    starsByMagnitude: true, lensGhosts: true, blast: true, tilesInBlast: true, clockStars: true, hush: true, timecode: true },
+    (window.PENUMBRA && window.PENUMBRA.eclipse) || {});
+  // Тяжёлые по пикселям эффекты — только на компьютере: телефон не должен стать медленнее, чем был.
+  if (!(matchMedia('(hover:hover) and (pointer:fine)').matches && innerWidth > 820))
+    for (const k of ['coronaFlow', 'prominences', 'lensGhosts', 'tilesInBlast']) FX[k] = false;
 
   // Край Луны неровный: долины пропускают последние лучи — это и есть чётки Бейли.
   // Та же формула стоит в шейдере (valley) — держите их одинаковыми.
@@ -110,6 +122,9 @@
     uniform vec4 beads[8];
     uniform float progress, hush;
     uniform vec2 gaze;
+    // флаги эффектов (js/config.js → eclipse): fxA — течение короны, протуберанцы, фронт тени, теневые полосы;
+    // fxB — звёзды по яркости, блики объектива, взрыв в 03:00 (радужная волна и туманность)
+    uniform vec4 fxA, fxB;
     ${COMMON}
     float valley(float p){
       float v = .55 * sin(p * 23. + 1.7) + .3 * sin(p * 41. + .4) + .25 * sin(p * 67. + 2.9);
@@ -123,8 +138,28 @@
       vec2 uv = P / res;
       // ночь при полной фазе: синяя глубина сверху, по горизонту — тёплый отсвет «заката со всех сторон»
       vec3 sky = mix(nTop, nBot, uv.y) + vec3(.07, .04, .025) * pow(smoothstep(.55, 1., uv.y), 2.);
-      vec3 col = mix(mix(paper, coolC, cool), sky, night);
+      // фронт тени: тень Луны приходит с той стороны, откуда идёт Луна (слева), и уходит вправо;
+      // по кромке фронта у горизонта — тёплая полоса «заката»
+      float nightF = night;
+      if (fxA.z > 0. && night > 0. && night < 1.) {
+        float sx = progress < .6 ? 1. - uv.x : uv.x;
+        float bell = 4. * night * (1. - night);
+        nightF = clamp(night + (sx - .5) * .42 * bell, 0., 1.);
+        float edge = exp(-pow((nightF - .5) / .16, 2.)) * bell * smoothstep(.45, 1., uv.y);
+        sky += vec3(.42, .2, .07) * edge * .55;
+      }
+      vec3 col = mix(mix(paper, coolC, cool), sky, nightF);
       col = mix(col,vec3(.004,.006,.014),hush);
+      // теневые полосы перед полной фазой: еле заметная рябь (2–4 %), бежит по бумаге, а не мигает
+      if (fxA.w > 0.) {
+        float bandEnv = smoothstep(.255,.275,progress)*(1.-smoothstep(.318,.336,progress));
+        if (bandEnv > 0.) {
+          vec2 bd = vec2(.84,.54);
+          float ph0 = dot(P, bd) / 21. - time * 2.4;
+          float bands = sin(ph0 + 1.7*sin(dot(P, vec2(-.54,.84)) / 140. + time * .4)) * (.6 + .4 * sin(ph0 * .37 + 2.));
+          col *= 1. + .032 * bands * bandEnv;
+        }
+      }
       vec2 local = (P-moon)/rs;
       float radius = length(local);
       float wave = smoothstep(.789,.912,progress);
@@ -140,10 +175,13 @@
         if (hash(cell) > .9) {
           vec2 sp = vec2(hash(cell + 7.1), hash(cell + 3.3)) * .76 + .12;
           float d = length(f - sp) * 14.;
-          float b = pow(hash(cell + 1.7), 6.) * 1.7 + .12;
+          float mag = hash(cell + 1.7);
+          float b = pow(mag, 6.) * 1.7 + .12;
           float s = exp(-d * d / (.3 + b * .6)) * b;
           vec3 tint = mix(vec3(.74, .84, 1.), vec3(1., .9, .76), hash(cell + 9.4));
-          col += tint * s * stars * (1. - .75 * smoothstep(.55, 1., uv.y));
+          // звёзды проступают по яркости: сначала самые яркие, потом слабые (как в настоящие сумерки)
+          float vis = fxB.x > 0. ? smoothstep(.86 - .86 * mag, 1. - .86 * mag, stars) : stars;
+          col += tint * s * vis * (1. - .75 * smoothstep(.55, 1., uv.y));
         }
       }
 
@@ -165,7 +203,17 @@
         vec2 t = vec2(q.x, -q.y) / (2. * EXT) + .5;
         if (t.x > 0. && t.y > 0. && t.x < 1. && t.y < 1.) { vec4 e = texture(field, t); // Fine rays stay anchored; the extended corona cools towards its tips.
           vec2 drift = vec2(q.y,q.x)*(.004*sin(time*.53+r*1.9)+.003*cos(time*.33-r));
-          vec3 wisps = texture(field,t+drift).rgb;
+          vec3 wisps;
+          if (fxA.x > 0.) {
+            // течение короны: волокна медленно уходят наружу — тот же рисунок, сдвинутый по log r.
+            // Две фазы со сдвигом в полцикла и плавной сменой весов — без скачка в начале цикла.
+            float cyc = time * .045;
+            float f1 = fract(cyc), f2 = fract(cyc + .5);
+            vec2 t1 = (vec2(q.x,-q.y) * exp(-.16 * f1) + drift * 2. * EXT) / (2. * EXT) + .5;
+            vec2 t2 = (vec2(q.x,-q.y) * exp(-.16 * f2) + drift * 2. * EXT) / (2. * EXT) + .5;
+            float w1 = 1. - abs(2. * f1 - 1.);
+            wisps = texture(field,t1).rgb * w1 + texture(field,t2).rgb * (1. - w1);
+          } else wisps = texture(field,t+drift).rgb;
           vec3 plume = (e.rgb*e.rgb*4.6 + wisps*wisps*1.4) * (.99+.07*sin(time*1.24-r*1.7));
           float outer = smoothstep(1.05,3.8,r);
           vec3 tint = mix(vec3(1.21,.93,.72),vec3(.36,.64,1.3),smoothstep(1.08,2.25,r));
@@ -196,7 +244,25 @@
           float strand = abs(h-arch);
           float strands = exp(-strand*145.) + .42*exp(-abs(h-arch*.8)*180.);
           float knots = pow(.5+.5*cos(ph*5.+time*.27),4.);
-          F += vec3(1.,.33,.092)*strands*knots*corona*1.55;
+          F += vec3(1.,.33,.092)*strands*knots*corona*(fxA.y > 0. ? .9 : 1.55);
+          if (fxA.y > 0.) {
+            // протуберанцы-петли: три-четыре неровные дуги над краем, медленно извиваются; розово-красные
+            for (int k = 0; k < 4; k++) {
+              float fk = float(k);
+              float A = -.55 + fk * 1.62 + .05 * sin(time * .11 + fk);
+              float Wd = .11 + .035 * fk - .05 * step(2.5, fk);
+              float Hh = .1 + .045 * mod(fk * 1.7, 3.);
+              float d = adiff(ph, A) / Wd;
+              if (abs(d) < 1.) {
+                float arc = Hh * sqrt(1. - d * d) * (1. + .16 * sin(time * (.5 + .13 * fk) + d * 4.1 + fk * 2.)) + .012 * sin(d * 17. - time * .9 + fk);
+                float thread = exp(-abs(h - arc) * 210.) + .55 * exp(-abs(h - arc * .82 - .004 * sin(time * .7 + d * 9.)) * 260.);
+                float foot = exp(-h * 22.) * exp(-pow(abs(d) - .92, 2.) * 60.) * .8;
+                float tw = .75 + .25 * sin(time * 1.3 + fk * 4. + d * 6.);
+                F += vec3(1.,.22,.34) * (thread * tw + foot) * corona * 1.35;
+                F += vec3(1.,.72,.6) * exp(-abs(h - arc) * 520.) * corona * .55;
+              }
+            }
+          }
         }
         F += corona * rim * (exp(-limb*105.)*2.7 + exp(-limb*13.)*.34);
       }
@@ -230,6 +296,21 @@
         float bloom = exp(-d*2.7) * veil;
         F += flash * (vec3(1.,.95,.84)*core + sp*1.65 + irid
           + vec3(.38,.66,1.)*beam*1.35 + vec3(1.,.52,.23)*bloom*1.28);
+        if (fxB.y > 0.) {
+          // блики объектива: отражения вспышки по линии через центр кадра, у каждого — цветная кайма
+          // (хроматическая аберрация: красный и синий край расходятся)
+          vec2 C0 = res * .5;
+          for (int k = 0; k < 4; k++) {
+            float kk = k == 0 ? -.42 : k == 1 ? .38 : k == 2 ? .82 : 1.25;
+            float rad = (k == 3 ? .5 : k == 1 ? .16 : .26) * rs;
+            vec2 gp = C0 + (C0 - fpos) * kk;
+            float gd = length(P - gp) / rad;
+            float disc = smoothstep(1., .82, gd) * .055;
+            vec3 fringe = vec3(exp(-pow((gd - 1.04) / .05, 2.)), exp(-pow((gd - 1.) / .05, 2.)) * .7, exp(-pow((gd - .95) / .05, 2.)));
+            vec3 gt = k == 0 ? vec3(.55,.8,1.) : k == 1 ? vec3(1.,.8,.5) : k == 2 ? vec3(.7,1.,.75) : vec3(.85,.6,1.);
+            F += flash * (gt * disc + fringe * .1) * (1. - .7 * inMoon);
+          }
+        }
       }
       float ignition = smoothstep(.78,.799,progress)*(1.-smoothstep(.8,.838,progress));
       if (ignition>0.) {
@@ -237,6 +318,26 @@
           (exp(-abs(local.y)*230.)*5. + exp(-abs(local.y)*24.));
       }
       F += vec3(.52,.77,1.)*pulse*(.14+.52*exp(-abs(gap)*26.));
+      if (fxB.z > 0.) {
+        // 03:00 — взрыв: у ударной волны радужная кромка (красный снаружи, синий внутри)...
+        float env = smoothstep(.0,.06,wave)*(1.-smoothstep(.66,1.,wave));
+        F += vec3(exp(-pow(gap - .07, 2.) * 160.), exp(-pow(gap, 2.) * 160.) * .35, exp(-pow(gap + .07, 2.) * 160.)) * env * .7;
+        // ...и за ней туманность: бело-голубая → золотая → фиолетовая, тает к рассвету.
+        float nb = smoothstep(.786,.835,progress)*(1.-smoothstep(.885,.938,progress));
+        if (nb > 0.) {
+          float u = clamp((progress - .79) / .15, 0., 1.);
+          float ang = atan(local.y, local.x);
+          float front = .5 + u * 3.6;
+          float n = pfbm(vec2((ang + PI) / (2. * PI) * 14., radius * 1.1 - time * .05 - u * 1.6), 14.);
+          float n2 = pn(vec2((ang + PI) / (2. * PI) * 40., radius * 3. - time * .08), 40.);
+          float shell = exp(-pow((radius - front * (.62 + .5 * n)) / (.3 + front * .32), 2.));
+          float veil = exp(-radius * radius / (.5 + front * front * .35));
+          vec3 cA = vec3(.66,.83,1.), cB = vec3(1.,.72,.36), cC = vec3(.6,.34,1.);
+          vec3 nc = mix(mix(cA, cB, smoothstep(.05, .45, u)), cC, smoothstep(.42, .85, u));
+          nc = mix(nc, cC * vec3(1.1,.9,1.2), .4 * smoothstep(.45, .8, n2));
+          F += nc * nb * (shell * (.25 + .85 * n * n) + veil * .16) * (1. - .6 * inMoon);
+        }
+      }
       col = addLight(col, F);
       float dawn=smoothstep(.915,.993,progress);
       col=mix(col,paper,dawn);
@@ -315,26 +416,131 @@
     return prog;
   }
 
+  // Пыль рисуется в буфер половинного разрешения; слишком тонкие штрихи расширяем до пикселя буфера,
+  // а яркость делим на то же число — света столько же, но без мерцания на полупиксельных полосках.
+  const DUST_VS_FIT = DUST_VS
+    .replace('uniform float rs, p, time, zoom;', 'uniform float rs, p, time, zoom, minW;')
+    .replace('vec2 dir=vec2(cos(phi),sin(phi));', 'float thin=max(width,minW), lenFit=max(len,thin); opacity*=width/thin*len/lenFit; len=lenFit; width=thin;\n      vec2 dir=vec2(cos(phi),sin(phi));');
+  // 03:00: плитки наших сайтов (атлас img/atlas.webp, 16 × 16) вылетают из точки взрыва навстречу камере
+  const TILE_VS = `#version 300 es
+    precision highp float;
+    uniform vec2 res, origin;
+    uniform float rs, p, time;
+    out vec2 uv, tuv;
+    out float alpha;
+    float hash(float n){
+      uint x=uint(n)*747796405u+2891336453u;
+      uint w=((x>>((x>>28u)+4u))^x)*277803737u;
+      return float((w>>22u)^w)/4294967296.;
+    }
+    void main(){
+      float i=float(gl_InstanceID)+1.;
+      float a=hash(i*3.),b=hash(i+57.),c=hash(i+911.),d=hash(i+33.);
+      float u=clamp((p-.784-b*.035)/(.15+.04*c),0.,1.);
+      float phi=a*6.283185+.4*sin(i);
+      vec2 dir=vec2(cos(phi),sin(phi));
+      float z=1.-u*(.8+.17*c);
+      float persp=1./max(.12,z);
+      float dist=(.25+1.5*c*c)*u*persp*.55;
+      vec2 center=origin+dir*dist*rs;
+      float size=(5.+10.*d)*persp*.42;
+      float rot=(b-.5)*5.*u+(c-.5)*1.2;
+      vec2 corner=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.;
+      vec2 cr=vec2(corner.x*cos(rot)-corner.y*sin(rot),corner.x*sin(rot)+corner.y*cos(rot));
+      vec2 pt=center+cr*size;
+      uv=corner;
+      float k=floor(hash(i+5.)*196.)+40.;
+      tuv=(vec2(mod(k,16.),floor(k/16.))+(corner*.5+.5)*.98+.01)/16.;
+      alpha=smoothstep(0.,.06,u)*(1.-smoothstep(.42,.85,u))*(1.-smoothstep(.9,.95,p))*.92;
+      gl_Position=vec4((pt/res*2.-1.)*vec2(1.,-1.),0.,1.);
+    }`;
+  const TILE_FS = `#version 300 es
+    precision highp float;
+    uniform sampler2D atlas;
+    in vec2 uv, tuv;
+    in float alpha;
+    out vec4 o;
+    void main(){
+      vec2 e=abs(uv);
+      float edge=smoothstep(1.,.93,max(e.x,e.y));
+      vec3 c=texture(atlas,tuv).rgb;
+      // кромка плитки ловит свет взрыва
+      c+=vec3(.5,.7,1.)*smoothstep(.8,1.,max(e.x,e.y))*.35;
+      o=vec4(c,1.)*alpha*edge;
+    }`;
+  const TILES = 120;
+
+  const COPY_FS = `#version 300 es
+    precision highp float;
+    uniform sampler2D src;
+    uniform vec2 size;
+    out vec4 o;
+    void main(){ o = texture(src, gl_FragCoord.xy / size); }`;
+
   function createGL(canvas) {
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true, depth: false, stencil: false });
     if (!gl) return null;
-    const pField = compile(gl, VS, FIELD_FS), pMain = compile(gl, VS, MAIN_FS);
-    if (!pField || !pMain) return null;
     const loc = (p, names) => Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(p, n)]));
-    const dust = compile(gl,DUST_VS,DUST_FS);
-    const UD = dust && loc(dust,['sun','zoom','res','origin','rs','p','time','gaze']);
-    const UF = loc(pField, ['T', 'EXT', 'axis']);
-    const UM = loc(pMain, ['progress','hush','gaze','field', 'res', 'sun', 'moon', 'fpos', 'planet', 'paper', 'nTop', 'nBot', 'dpr', 'time', 'rs', 'km', 'EXT', 'night', 'light', 'corona', 'glare', 'flash', 'rug', 'rugAng', 'beads', 'coolC', 'cool', 'stars']);
+    let pField, pMain, dust, pCopy, pTile, UD, UF, UM, UC, UT, vao, tex, fbo, atlasTex = null;
+    const atlasImg = FX.tilesInBlast ? new Image() : null;
+    if (atlasImg) { atlasImg.onload = () => { if (!lost) uploadAtlas(); }; atlasImg.src = 'img/atlas.webp'; }
+    function uploadAtlas() {
+      if (!atlasImg || !atlasImg.complete || !atlasImg.naturalWidth || !pTile) return;
+      atlasTex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlasImg);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    let W = 0, H = 0, dpr = 1, rs = 0, size = 0, lost = false, scale = 1, lowQ = false;
+    // кадр в уменьшенном буфере (scene) и пыль в половинном (haze): текстуры и их размеры
+    const scene = { tex: null, fbo: null, w: 0, h: 0 }, haze = { tex: null, fbo: null, w: 0, h: 0 };
+    function init() {
+      pField = compile(gl, VS, FIELD_FS); pMain = compile(gl, VS, MAIN_FS);
+      if (!pField || !pMain) return false;
+      dust = compile(gl, DUST_VS_FIT, DUST_FS);
+      pCopy = compile(gl, VS, COPY_FS);
+      UD = dust && loc(dust,['sun','zoom','res','origin','rs','p','time','gaze','minW']);
+      UF = loc(pField, ['T', 'EXT', 'axis']);
+      UM = loc(pMain, ['fxA','fxB','progress','hush','gaze','field', 'res', 'sun', 'moon', 'fpos', 'planet', 'paper', 'nTop', 'nBot', 'dpr', 'time', 'rs', 'km', 'EXT', 'night', 'light', 'corona', 'glare', 'flash', 'rug', 'rugAng', 'beads', 'coolC', 'cool', 'stars']);
+      UC = pCopy && loc(pCopy, ['src', 'size']);
+      pTile = FX.tilesInBlast ? compile(gl, TILE_VS, TILE_FS) : null;
+      UT = pTile && loc(pTile, ['res', 'origin', 'rs', 'p', 'time', 'atlas']);
+      atlasTex = null;
+      uploadAtlas();
+      vao = gl.createVertexArray();
+      tex = gl.createTexture(); fbo = gl.createFramebuffer();
+      scene.tex = haze.tex = null; scene.w = haze.w = 0;
+      size = 0;
+      return true;
+    }
+    if (!init()) return null;
     const gaze = [0,0], target = [0,0];
     canvas.parentElement.addEventListener('pointermove', e=>{
       target[0]=e.clientX/innerWidth-.5;
       target[1]=e.clientY/innerHeight-.5;
     },{passive:true});
     canvas.parentElement.addEventListener('pointerleave',()=>target.fill(0));
-    const vao = gl.createVertexArray();
-    const tex = gl.createTexture(), fbo = gl.createFramebuffer();
-    let W = 0, H = 0, dpr = 1, rs = 0, size = 0, lost = false;
+    // потеря контекста (сон ноутбука, сброс драйвера): ждём восстановления и собираем всё заново
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
+    canvas.addEventListener('webglcontextrestored', () => { if (init()) { lost = false; if (W) buildField(); } });
+
+    function target2D(t, w, h) {
+      if (t.tex && t.w === w && t.h === h) return;
+      if (t.tex) { gl.deleteTexture(t.tex); gl.deleteFramebuffer(t.fbo); }
+      t.tex = gl.createTexture(); t.fbo = gl.createFramebuffer(); t.w = w; t.h = h;
+      gl.bindTexture(gl.TEXTURE_2D, t.tex);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, 0);
+    }
 
     function buildField() {
       const s = Math.max(256, Math.min(2048, Math.ceil(2 * EXT * rs * dpr * 0.85)));
@@ -355,8 +561,17 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
+    // прямоугольник, который реально виден под CSS-зумом вокруг Солнца (в пикселях буфера размера bw×bh)
+    function visibleRect(st, bw, bh, k) {
+      if (!(st.zoom > 1)) return null;
+      const z = 1 - 1/st.zoom, d = dpr * k;
+      return [Math.floor(st.sun[0]*z*d)-2, Math.floor((H-st.sun[1])*z*d)-2, Math.ceil(bw/st.zoom)+5, Math.ceil(bh/st.zoom)+5];
+    }
+
     return {
       kind: 'gl',
+      // доля разрешения для основного прохода: 1 — как есть; меньше — во время движения и на слабых машинах
+      setScale(k, low) { scale = Math.max(.5, Math.min(1, k)); lowQ = !!low; },
       resize(w, h, r) {
         dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
         const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
@@ -367,24 +582,26 @@
       },
       draw(st) {
         if (lost || !W) return;
-        gl.viewport(0, 0, canvas.width, canvas.height);
+        if (gl.isContextLost()) { lost = true; return; }
+        const cw = canvas.width, ch = canvas.height;
+        const k = scale < .99 && pCopy ? scale : 1;
+        const bw = Math.max(1, Math.round(cw * k)), bh = Math.max(1, Math.round(ch * k));
+        const clip = visibleRect(st, bw, bh, k);
+        if (k < 1) { target2D(scene, bw, bh); gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fbo); }
+        gl.viewport(0, 0, bw, bh);
         // Invert the CSS zoom around the sun. Keep two extra pixels for filtering.
-        if (st.zoom > 1) {
-          const k = 1 - 1/st.zoom;
-          const x = Math.floor(st.sun[0]*k*dpr)-2;
-          const y = Math.floor((H-st.sun[1])*k*dpr)-2;
-          gl.enable(gl.SCISSOR_TEST);
-          gl.scissor(x,y,Math.ceil(canvas.width/st.zoom)+5,Math.ceil(canvas.height/st.zoom)+5);
-        }
+        if (clip) { gl.enable(gl.SCISSOR_TEST); gl.scissor(clip[0], clip[1], clip[2], clip[3]); }
         gl.useProgram(pMain);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
         gaze[0]+=(target[0]-gaze[0])*.08;
         gaze[1]+=(target[1]-gaze[1])*.08;
         gl.uniform2fv(UM.gaze,gaze);
+        gl.uniform4f(UM.fxA, FX.coronaFlow ? 1 : 0, FX.prominences ? 1 : 0, FX.shadowFront ? 1 : 0, FX.shadowBands ? 1 : 0);
+        gl.uniform4f(UM.fxB, FX.starsByMagnitude ? 1 : 0, FX.lensGhosts ? 1 : 0, FX.blast ? 1 : 0, 0);
         gl.uniform1f(UM.progress,st.p);
         gl.uniform1f(UM.hush,st.hush);
         gl.uniform1i(UM.field, 0);
-        gl.uniform2f(UM.res, W, H); gl.uniform1f(UM.dpr, dpr);
+        gl.uniform2f(UM.res, W, H); gl.uniform1f(UM.dpr, dpr * bw / cw);
         gl.uniform2f(UM.sun, st.sun[0], st.sun[1]); gl.uniform2f(UM.moon, st.moon[0], st.moon[1]);
         gl.uniform2f(UM.fpos, st.fpos[0], st.fpos[1]);
         gl.uniform3f(UM.planet, st.planet[0], st.planet[1], st.planet[2]);
@@ -399,7 +616,30 @@
         gl.uniform1f(UM.cool, st.cool || 0); gl.uniform1f(UM.stars, st.stars || 0);
         gl.bindVertexArray(vao);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (clip) gl.disable(gl.SCISSOR_TEST);
+        // уменьшенный кадр растягиваем на холст с линейной фильтрацией
+        if (k < 1) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scene.fbo);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+          const full = visibleRect(st, cw, ch, 1);
+          if (full) { gl.enable(gl.SCISSOR_TEST); gl.scissor(full[0], full[1], full[2], full[3]); }
+          gl.blitFramebuffer(0, 0, bw, bh, 0, 0, cw, ch, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+          if (full) gl.disable(gl.SCISSOR_TEST);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
         if (dust && ((st.p>.19 && st.p<.736) || (st.p>.785 && st.p<.965))) {
+          const n = st.p<.78 ? 680 : 4608;
+          // пыль дешёвая, а тонкие штрихи «запуска» в половинном разрешении мылятся — поэтому половинный
+          // буфер только на слабых машинах (автокачество ниже 1), затем складываем с кадром
+          const half = pCopy && lowQ;
+          const hw = half ? Math.max(1, cw >> 1) : cw, hh = half ? Math.max(1, ch >> 1) : ch;
+          if (half) {
+            target2D(haze, hw, hh);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, haze.fbo);
+            gl.viewport(0, 0, hw, hh);
+            gl.clearColor(0, 0, 0, 0);
+            gl.clear(gl.COLOR_BUFFER_BIT);
+          }
           gl.useProgram(dust);
           gl.uniform2f(UD.res,W,H);
           gl.uniform2fv(UD.sun,st.sun);
@@ -409,12 +649,39 @@
           gl.uniform1f(UD.rs,rs);
           gl.uniform1f(UD.p,st.p);
           gl.uniform1f(UD.time,st.time);
+          gl.uniform1f(UD.minW, half ? .5 * W / hw : 0);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE,gl.ONE);
-          gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,st.p<.78 ? 680 : 4608);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n);
+          if (half) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+            gl.viewport(0, 0, cw, ch);
+            const full = visibleRect(st, cw, ch, 1);
+            if (full) { gl.enable(gl.SCISSOR_TEST); gl.scissor(full[0], full[1], full[2], full[3]); }
+            gl.useProgram(pCopy);
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, haze.tex);
+            gl.uniform1i(UC.src, 0); gl.uniform2f(UC.size, cw, ch);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            if (full) gl.disable(gl.SCISSOR_TEST);
+          }
           gl.disable(gl.BLEND);
         }
-        if (st.zoom > 1) gl.disable(gl.SCISSOR_TEST);
+        if (pTile && atlasTex && st.p > .784 && st.p < .95) {
+          gl.viewport(0, 0, cw, ch);
+          const full = visibleRect(st, cw, ch, 1);
+          if (full) { gl.enable(gl.SCISSOR_TEST); gl.scissor(full[0], full[1], full[2], full[3]); }
+          gl.useProgram(pTile);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+          gl.uniform1i(UT.atlas, 0);
+          gl.uniform2f(UT.res, W, H); gl.uniform2fv(UT.origin, st.moon);
+          gl.uniform1f(UT.rs, rs); gl.uniform1f(UT.p, st.p); gl.uniform1f(UT.time, st.time);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+          gl.bindVertexArray(vao);
+          gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, TILES);
+          gl.disable(gl.BLEND);
+          if (full) gl.disable(gl.SCISSOR_TEST);
+        }
       }
     };
   }

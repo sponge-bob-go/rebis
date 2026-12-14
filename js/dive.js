@@ -7,6 +7,14 @@
      рядом телефон с мобильной версией идёт в том же ритме.
   4. Слои двигаются с разной скоростью (параллакс), окно поворачивается за курсором.
   Внизу — полосы прогресса по всем проектам, по ним можно перейти к любому.
+
+  Скорость. Сайт кейса того же адреса живёт в потоке главной, поэтому во время прокрутки его не трогаем:
+  в окне едет лёгкий длинный снимок (img/cases/shot/<slug>.webp, сдвиг transform), сайт стоит на паузе;
+  через ~¼ с покоя сайт прокручивается на то же место и проявляется поверх снимка (perf.caseShots).
+  Если кейсы вынесены на другой домен (casesOrigin), сайт работает в своём процессе: прокрутку передаём
+  сообщением каждый кадр, снимок не нужен. Протокол — в js/main.js (PENUMBRA_UI.cases) и js/preview-guest.js.
+  Каждый кадр стиль пишется только если значение изменилось (put); фон листа — отдельный слой,
+  поэтому скругление листа при въезде не перерисовывает весь экран.
 */
 (() => {
   'use strict';
@@ -23,10 +31,17 @@
   const expo = (v) => { const t = clamp(v); return t === 1 ? 1 : 1 - Math.pow(2, -10 * t); };
   const inOut = (v) => { const t = clamp(v); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
   const pad = (n) => String(n).padStart(2, '0');
+  // запись стиля только при изменении: одинаковые значения не трогают стиль и не будят перерисовку
+  const put = (el, prop, v) => { if (el['_' + prop] !== v) { el['_' + prop] = v; el.style[prop] = v; } };
   const travel = { morpho: 4.25, versana: 4.7, sds: 3.15, 'calypso-studio': 3.4, 'tandem-site': 4.6 };
   const letters = (t) => [...t].map((ch, i) => ch === ' ' ? ' ' : `<span style="--i:${i}">${ch}</span>`).join('');
   const total = projects.length;
   const FX = window.REBIS_CASE_FX || {};
+  const CASES = window.PENUMBRA_UI.cases || { remote: false, url: (c) => c.path, tell() {}, listen() {}, forget() {} };
+  const REMOTE = CASES.remote;
+  const SHOTS = !reduced && !REMOTE && window.PENUMBRA.perf?.caseShots !== false;
+  // высота сайта при ширине 1440 — на ней сняты снимки; по отношению к живой высоте находим то же место
+  const SITE_H = { morpho: 15136, versana: 18703, sds: 11450, 'calypso-studio': 4950, 'tandem-site': 13587 };
 
   // Разбираем разметку без запуска приложений. У каждого проекта своя
   // последовательная очередь, поэтому быстрый проект не ждёт медленный.
@@ -89,7 +104,7 @@
   }
   // Прогрев остальных кейсов не задерживает загрузчик: после старта страницы, в простое браузера,
   // по два сайта одновременно (js/preload.js).
-  if (!reduced && location.protocol !== 'file:' && !navigator.connection?.saveData && window.REBIS_PRELOAD) {
+  if (!reduced && !REMOTE && location.protocol !== 'file:' && !navigator.connection?.saveData && window.REBIS_PRELOAD) {
     const warm = window.REBIS_PRELOAD.pool(2);
     document.addEventListener('penumbra:ready', () => window.REBIS_PRELOAD.idle(() => {
       for (const project of projects.slice(1)) warm.run(() => warmProject(project)).catch(error => console.warn('Rebis preload', project.slug, error));
@@ -133,6 +148,7 @@
                     <source media="(max-aspect-ratio:1/1)" srcset="img/cases/full/${project.slug}-m.webp">
                     <img alt="" decoding="async" loading="lazy" src="img/cases/${project.slug}.webp">
                   </picture>
+                  ${SHOTS && SITE_H[project.slug] ? '<div class="dp-shot"><img alt="" decoding="async"></div>' : ''}
                 </div>
                 <i class="dp-glare" aria-hidden="true"></i>
               </div>
@@ -157,8 +173,9 @@
       win: q('.dp-win'), tilt: q('.dp-tilt'), screen: q('.dp-screen'), view: q('.dp-view'),
       glare: q('.dp-glare'), art: q('.dp-art'),
       shade: q('.dp-shade'), cover: q('.dp-cover'), coverBg: q('.dp-cover-bg'), coverT: q('.dp-cover-t'),
-      coverLetters: [...article.querySelectorAll('.dp-cover-t span')],
+      coverLetters: [...article.querySelectorAll('.dp-cover-t > span:not(.cx-band)')],
       coverK: q('.dp-cover-k'), coverS: q('.dp-cover-s'),
+      shot: q('.dp-shot'), shotImg: q('.dp-shot img'), shotLoaded: false, shotOn: false, vw: 0,
       fx: {}, scenario: reduced ? null : FX[project.slug] || null,
       progress: 0, enter: reduced ? 1 : 0, exit: 0, position: 0, y: null,
       frame: null, ready: false, height: 0, maxScroll: 0, rect: null, on: false, visible: false, dirty: true
@@ -171,7 +188,7 @@
     // живой сайт главы переезжает в окно «вживую» без перезапуска (js/main.js) и возвращается обратно
     const lend = () => (scene.ready && scene.frame ? {
       frame: scene.frame, ready: true, screen: scene.screen, view: scene.view,
-      take() { setPlay(scene, true); scene.lent = true; },
+      take() { if (scene.shotOn) shotOut(scene); setPlay(scene, true); scene.lent = true; },
       targetY: () => targetY(scene),
       give() { scene.lent = false; fit(scene); scene.dirty = true; }
     } : null);
@@ -193,6 +210,7 @@
     if (!width || !height || scene.lent) return;
     const baseWidth = liveSize && liveSize.w > 0 ? liveSize.w : width / height < 0.94 ? 390 : Math.max(1280, width);
     const scale = width / baseWidth;
+    scene.vw = width;
     scene.height = Math.max(liveSize && liveSize.h > 0 ? liveSize.h : 0, Math.ceil(height / scale));
     if (scene.frame) {
       scene.frame.style.width = baseWidth + 'px';
@@ -205,15 +223,46 @@
   function scrollSite(scene) {
     if (!scene.ready || scene.lent) return;
     const y = targetY(scene);
+    if (scene.shotOn) {
+      // снимок вместо сайта: то же место страницы, только сдвиг картинки
+      const full = scene.maxScroll + scene.height;
+      const off = y * (SITE_H[scene.project.slug] / full) * (scene.vw / 1440);
+      const t = `translate3d(0,${(-off).toFixed(1)}px,0)`;
+      if (scene.shotT !== t) { scene.shotT = t; scene.shot.style.transform = t; }
+      return;
+    }
     if (scene.y === y) return;
     scene.y = y;
-    scene.frame.contentWindow.scrollTo({ top: y, behavior: 'instant' });
+    if (REMOTE) CASES.tell(scene.frame, { rebis: 'scroll', y });
+    else scene.frame.contentWindow.scrollTo({ top: y, behavior: 'instant' });
   }
-  function measure(scene) {
+  function measure(scene, scrollHeight) {
     if (!scene.ready) return;
-    const doc = scene.frame.contentDocument;
-    scene.maxScroll = Math.max(0, doc.scrollingElement.scrollHeight - scene.height);
+    if (REMOTE) { if (scrollHeight) scene.siteHeight = scrollHeight; }
+    else scene.siteHeight = scene.frame.contentDocument.scrollingElement.scrollHeight;
+    scene.maxScroll = Math.max(0, (scene.siteHeight || 0) - scene.height);
     scrollSite(scene);
+  }
+  // Снимок на время прокрутки: показываем сразу (без перехода), убираем плавно, когда сайт уже на месте.
+  function loadShot(scene) {
+    if (!scene.shotImg || scene.shotImg.src) return;
+    scene.shotImg.src = 'img/cases/shot/' + scene.project.slug + '.webp';
+    scene.shotImg.decode().then(() => { scene.shotLoaded = true; }, () => {});
+  }
+  function shotIn(scene) {
+    scene.shotOn = true;
+    scene.shotT = null;
+    scene.view.classList.add('is-shot');
+    setPlay(scene, false);
+    scrollSite(scene);
+  }
+  function shotOut(scene) {
+    scene.shotOn = false;
+    scene.y = null;
+    scrollSite(scene);
+    setPlay(scene, true);
+    // два кадра: сайт успевает перерисоваться на новом месте до того, как снимок начнёт таять
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (!scene.shotOn) scene.view.classList.remove('is-shot'); }));
   }
   function shouldMount(scene) {
     const route = window.lenis?.isScrolling && window.lenis.userData;
@@ -226,6 +275,27 @@
     frame.tabIndex = -1;
     frame.title = scene.project.title;
     fit(scene);
+    loadShot(scene);
+    if (REMOTE) {
+      // другой процесс: документ недоступен, о готовности и высоте сайт сообщает сам
+      frame.addEventListener('load', () => {
+        CASES.listen(frame, (d) => {
+          if (scene.frame !== frame) return;
+          if (d.rebis === 'ready' && !scene.ready) {
+            scene.ready = true;
+            measure(scene, d.scrollHeight);
+            scene.view.classList.add('is-ready');
+            scene.playing = null;
+            setPlay(scene, scene.visible && !scene.covered);
+            prepared();
+          } else if (d.rebis === 'metrics') measure(scene, d.scrollHeight);
+        });
+      }, { once: true });
+      setTimeout(() => { if (scene.frame === frame && !scene.ready) prepared(); }, 8000);
+      frame.src = CASES.url(scene.project) + '#preview';
+      scene.view.append(frame);
+      return;
+    }
     frame.addEventListener('load', async () => {
       if (scene.frame !== frame) return prepared();
       const doc = frame.contentDocument;
@@ -252,7 +322,7 @@
     play = play && !window.PENUMBRA_UI.paused;
     if (!scene.frame || !scene.ready || scene.playing === play) return;
     scene.playing = play;
-    try { scene.frame.contentWindow.postMessage({ rebis: 'preview', state: play ? 'play' : 'pause' }, location.origin); } catch (error) { scene.playing = null; }
+    try { scene.frame.contentWindow.postMessage({ rebis: 'preview', state: play ? 'play' : 'pause' }, CASES.origin || location.origin); } catch (error) { scene.playing = null; }
   }
 
   // Очередь загрузки. Сайт кейса живёт в том же потоке, что и страница, и его запуск (разбор, скрипты,
@@ -299,7 +369,7 @@
   // в покое запуск начинается сразу из кэша и успевает закончиться до следующего движения.
   const fetched = new Set();
   function prefetch(scene) {
-    if (fetched.has(scene) || location.protocol === 'file:') return;
+    if (fetched.has(scene) || location.protocol === 'file:' || REMOTE) return;
     fetched.add(scene);
     fetch(scene.project.path).then((r) => r.blob()).catch(() => fetched.delete(scene));
   }
@@ -321,7 +391,9 @@
   function unload(scene) {
     if (!scene.frame || scene.lent) return;
     scene.observer.disconnect();
-    scene.view.classList.remove('is-ready');
+    CASES.forget(scene.frame);
+    scene.shotOn = false;
+    scene.view.classList.remove('is-ready', 'is-shot');
     scene.frame.remove();
     scene.frame = null;
     scene.y = null;
@@ -332,7 +404,9 @@
   function layout(scene) {
     const w = scene.win, s = scene.sheet;
     const l = w.offsetLeft, t = w.offsetTop;
-    scene.rect = { l, t, r: s.clientWidth - l - w.offsetWidth, b: s.clientHeight - t - w.offsetHeight, w: w.offsetWidth, h: w.offsetHeight };
+    const SW = s.clientWidth, SH = s.clientHeight;
+    // SW/SH — размер листа: сценарии берут его отсюда, а не читают в кадре
+    scene.rect = { l, t, r: SW - l - w.offsetWidth, b: SH - t - w.offsetHeight, w: w.offsetWidth, h: w.offsetHeight, SW, SH };
     scene.radius = parseFloat(getComputedStyle(scene.screen).borderTopLeftRadius) || 0;
     if (scene.scenario?.layout) scene.scenario.layout(scene);
     scene.dirty = true;
@@ -363,27 +437,28 @@
 
     // 2. Уход: лист уменьшается и темнеет под следующей главой
     const ex = scene.exit;
+    // фон листа — отдельный слой (::before в css/dive.css), поэтому скругление меняет только обрезку, без перерисовки
     if (ex > 0 || R > 0) {
       const round = Math.max(R, ex * 36);
-      scene.sheet.style.borderRadius = R > 0 ? `${R}px ${R}px 0 0` : `${round}px`;
-      scene.sheet.style.transform = ex > 0 ? `translate3d(0,${-ex * 6}%,0) scale(${1 - ex * 0.12})` : '';
+      put(scene.sheet, 'borderRadius', R > 0 ? `${R.toFixed(1)}px ${R.toFixed(1)}px 0 0` : `${round.toFixed(1)}px`);
+      put(scene.sheet, 'transform', ex > 0 ? `translate3d(0,${(-ex * 6).toFixed(3)}%,0) scale(${(1 - ex * 0.12).toFixed(4)})` : '');
     } else {
-      scene.sheet.style.borderRadius = '';
-      scene.sheet.style.transform = '';
+      put(scene.sheet, 'borderRadius', '');
+      put(scene.sheet, 'transform', '');
     }
-    scene.shade.style.opacity = (ex * 0.62).toFixed(3);
+    put(scene.shade, 'opacity', (ex * 0.62).toFixed(3));
 
     // 3. Обложка схлопывается в окно
     const c = inOut(range(0.015, 0.17, p));
     const fade = range(0.15, 0.215, p);
     if (fade >= 1) {
-      if (scene.cover.style.visibility !== 'hidden') scene.cover.style.visibility = 'hidden';
+      put(scene.cover, 'visibility', 'hidden');
     } else {
-      scene.cover.style.visibility = 'visible';
+      put(scene.cover, 'visibility', 'visible');
       const r = rect, fx = scene.scenario;
       // у каждого кейса своя форма маски (js/case-transitions.js); по умолчанию — сжатие к окну
-      scene.cover.style.clipPath = c === 0 ? 'none' : fx?.clip ? fx.clip(scene, c, R) : `inset(${(r.t * c).toFixed(1)}px ${(r.r * c).toFixed(1)}px ${(r.b * c).toFixed(1)}px ${(r.l * c).toFixed(1)}px round ${(scene.radius * c + R * (1 - c)).toFixed(1)}px)`;
-      scene.cover.style.opacity = (1 - fade).toFixed(3);
+      put(scene.cover, 'clipPath', c === 0 ? 'none' : fx?.clip ? fx.clip(scene, c, R) : `inset(${(r.t * c).toFixed(1)}px ${(r.r * c).toFixed(1)}px ${(r.b * c).toFixed(1)}px ${(r.l * c).toFixed(1)}px round ${(scene.radius * c + R * (1 - c)).toFixed(1)}px)`);
+      put(scene.cover, 'opacity', (1 - fade).toFixed(3));
       // картинка обложки: отстаёт при въезде и мягко отдаляется при схлопывании
       const lag = (1 - inn) * 32;
       scene.coverBg.style.transform = `translate3d(${-mx * 1.2}%,${-lag + -my * 1.2}%,0) scale(${1.28 - c * 0.18})`;
@@ -396,8 +471,10 @@
         el.style.transform = `translate3d(0,${((1 - up) * 105 - away * 60).toFixed(2)}%,0) rotate(${((1 - up) * 8).toFixed(2)}deg)`;
         el.style.opacity = (1 - away).toFixed(3);
       });
-      if (fx?.render) fx.render(scene, { c, p, inn, fade, mx, my, vel: velocity, time: performance.now() / 1000 });
-      scene.coverT.style.transform = `translate3d(${mx * -1.5}vw,${my * -1}vh,0) scale(${1 - c * 0.3})${fx?.title ? fx.title(scene) : ''}`;
+      const k = { c, p, inn, fade, mx, my, vel: velocity, time: performance.now() / 1000 };
+      if (fx?.render) fx.render(scene, k);
+      scene.coverT.style.transform = `translate3d(${(mx * -1.5).toFixed(3)}vw,${(my * -1).toFixed(3)}vh,0) scale(${(1 - c * 0.3).toFixed(4)})${fx?.title ? fx.title(scene) : ''}`;
+      if (fx?.after) fx.after(scene, k);
       scene.coverK.style.opacity = scene.coverS.style.opacity = (inn * (1 - range(0, 0.06, p))).toFixed(3);
     }
 
@@ -583,11 +660,16 @@
       const liveCover = s.scenario?.live && s.cover.style.visibility !== 'hidden' && s.enter > 0;
       if (liveCover && !s.scenario.animate) s.dirty = true;
       if (s.dirty) changed = true;
+      // прокрутка идёт по этой главе — снимок; встали — живой сайт (проверяем до кадра: он сам двигает сайт)
+      if (SHOTS && s.ready && !s.lent && s.shotLoaded) {
+        if (!s.shotOn && !s.covered && !resting() && s.y !== null && (s.dirty || targetY(s) !== s.y)) { s.position = clamp((s.progress - 0.2) / 0.7); if (targetY(s) !== s.y) shotIn(s); }
+        else if (s.shotOn && (resting() || s.covered)) shotOut(s);
+      }
       if (s.dirty || moving) { s.dirty = false; render(s); }
       if (s.scenario?.animate && s.cover.style.visibility !== 'hidden' && s.enter > 0) {
         s.scenario.animate(s, performance.now() / 1000);
       }
-      setPlay(s, !s.covered && !document.hidden);
+      setPlay(s, !s.covered && !s.shotOn && !document.hidden);
     }
     if (changed) hudUpdate();
     flushUnloads();

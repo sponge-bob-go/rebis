@@ -30,16 +30,69 @@
   const loader = $('#loader');
   const lenis = window.lenis || null;
 
-  // плитки-иконки в загрузчике и в подписи справа
+  // ---------- Часы загрузчика: «00:00» → «03:00» из плиток наших сайтов ----------
+  // Минуты = round(доля готовых задач × 180) — часы идут ровно с загрузкой, без задержек «для красоты».
+  // Цифра — 5×7 клеток; клетка — табло с двумя гранями: при смене поворачивается вперёд, на обороте
+  // уже новая плитка. Повторный заход в той же вкладке начинается сразу с 03:00.
   const tileBg = (k) => `${(k % 16) / 15 * 100}% ${Math.floor(k / 16) / 15 * 100}%`;
-  const ldGrid = $('#ld-grid');
-  const ldTiles = [];
-  if (ldGrid) {
-    const pool = [...Array(256).keys()].filter((k) => k > 40 && k < 236).sort(() => Math.random() - 0.5);
-    for (let i = 0; i < 24; i++) { const e = document.createElement('i'); e.style.backgroundPosition = tileBg(pool[i]); ldGrid.appendChild(e); ldTiles.push(e); }
+  const ldClock = $('#ld-clock');
+  const DIGITS = ['01110100011001110101110011000101110', '00100011000010000100001000010001110', '01110100010000100010001000100011111',
+    '11111000100010000010000011000101110', '00010001100101010010111110001000010', '11111100001111000001000011000101110',
+    '00110010001000011110100011000101110', '11111000010001000100010000100001000', '01110100011000101110100011000101110',
+    '01110100011000101111000010001001100'];
+  // атлас отсортирован по яркости: для цифр берём светлую половину — на чёрном фоне форма читается
+  const pool = [...Array(256).keys()].filter((k) => k > 118 && k < 250).sort(() => Math.random() - 0.5);
+  const clock = { cells: [], colon: [], minutes: -1, repeat: false };
+  try { clock.repeat = sessionStorage.getItem('am03:seen') === '1'; } catch (e) { /* приватный режим */ }
+  if (ldClock) {
+    // 25 колонок: Ч Ч : М М (по 5), между ними пустые колонки; двоеточие — колонка 12
+    const digitCol = [0, 6, 14, 20];
+    for (let r = 0; r < 7; r++) for (let c = 0; c < 25; c++) {
+      const el = document.createElement('i');
+      el.className = 'ld-c';
+      el.innerHTML = '<b></b><b></b>';
+      el.style.setProperty('--d', (c * 0.014).toFixed(3) + 's');
+      const cell = { el, faces: [...el.children], rot: 0, key: '', r, c, d: -1, x: -1 };
+      const di = digitCol.findIndex((x) => c >= x && c < x + 5);
+      if (di >= 0) { cell.d = di; cell.x = c - digitCol[di]; clock.cells.push(cell); }
+      if (c === 12) { el.classList.add('colon'); if (r === 2 || r === 4) { cell.faces[0].className = 'lit'; cell.faces[0].style.backgroundPosition = tileBg(pool[(60 + r) % pool.length]); clock.colon.push(cell); } }
+      ldClock.appendChild(el);
+    }
+    const atlas = new Image();
+    atlas.onload = () => loader && loader.classList.add('has-atlas');
+    atlas.src = 'img/atlas.webp';
   }
-  const hmIco = $('#hm-ico');
-  if (hmIco) for (const k of [60, 130, 200, 95, 170, 30, 220, 150, 110]) { const e = document.createElement('i'); e.style.backgroundPosition = tileBg(k); hmIco.appendChild(e); }
+  function setClock(minutes) {
+    minutes = Math.max(0, Math.min(180, minutes));
+    if (minutes === clock.minutes) return;
+    clock.minutes = minutes;
+    const h = Math.floor(minutes / 60), m = minutes % 60;
+    const ds = [0, h, Math.floor(m / 10), m % 10];
+    for (const cell of clock.cells) {
+      const v = ds[cell.d], on = DIGITS[v][cell.r * 5 + cell.x] === '1';
+      // плитка зависит и от клетки, и от цифры: при смене цифры на обороте — другая картинка
+      const key = on ? String(pool[(cell.r * 25 + cell.c + v * 37) % pool.length]) : '';
+      if (key === cell.key) continue;
+      const first = cell.key === '' && cell.rot === 0 && !cell.faces[0].className;
+      cell.key = key;
+      if (first) { paint(cell.faces[0], key); continue; }
+      cell.rot += 180;
+      paint(cell.faces[(cell.rot / 180) % 2], key);
+      cell.el.style.transform = `rotateX(${-cell.rot}deg)`;
+    }
+  }
+  function paint(face, key) {
+    face.className = key ? 'lit' : '';
+    face.style.backgroundPosition = key ? tileBg(+key) : '';
+  }
+  // без перелистывания: сразу нужное время (повторный заход, reduced motion)
+  function setClockNow(minutes) {
+    for (const cell of clock.cells) { cell.el.style.transition = 'none'; }
+    setClock(minutes);
+    ldClock && ldClock.offsetWidth;
+    for (const cell of clock.cells) { cell.el.style.transition = ''; }
+  }
+  setClockNow(clock.repeat ? 180 : 0);
 
   // ---------- Контекст ----------
   const gl = RM ? null : canvas.getContext('webgl2', { antialias: false, alpha: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
@@ -583,7 +636,7 @@
     const target = W * (land ? 0.94 : 0.92);
     const c = wordCanvas || (wordCanvas = document.createElement('canvas'));
     const ctx = c.getContext('2d');
-    const word = 'REBIS';
+    const word = 'AM03.';
     let fs = 100;
     ctx.font = `400 ${fs}px "Bodoni Moda"`;
     const track = 0.012;
@@ -639,8 +692,9 @@
   }
 
   let mob = false;
+  let qScale = 1;
   function setCanvasSize() {
-    const d = DPR;
+    const d = Math.max(1, DPR * qScale);
     const cw = Math.round(W * d), ch = Math.round(H * d);
     if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
   }
@@ -648,7 +702,7 @@
     const r = stage.getBoundingClientRect();
     W = Math.max(1, Math.round(r.width)); H = Math.max(1, Math.round(r.height));
     mob = matchMedia('(max-width: 820px)').matches;
-    DPR = Math.min(window.devicePixelRatio || 1, mob ? 1.5 : 2);
+    DPR = Math.min(window.devicePixelRatio || 1, mob ? 1.5 : 1.75);
     setCanvasSize();
     const mw = Math.max(120, Math.round(W / 4)), mh = Math.max(80, Math.round(H / 4));
     if (mw !== maskW || mh !== maskH) {
@@ -721,8 +775,7 @@
     // число только догоняет реальный прогресс (сглаживание на 3–4 кадра), вперёд не убегает
     loadState.shown = Math.min(target, lerp(loadState.shown, target, 0.3) + 0.2);
     ldN.textContent = Math.round(loadState.shown);
-    const on = Math.round(loadState.shown / 100 * ldTiles.length);
-    for (let i = 0; i < ldTiles.length; i++) ldTiles[i].classList.toggle('on', i < on);
+    if (!clock.repeat) setClock(Math.round(loadState.shown / 100 * 180));
     requestAnimationFrame(tick);
   })();
 
@@ -733,6 +786,11 @@
     resize();
     loadState.ready = true;
     return new Promise((r) => { (function w() { if (loadState.shown > 99.4) r(); else requestAnimationFrame(w); })(); });
+  }).then(() => {
+    // 03:00: последние клетки докручиваются, двоеточие мигает один раз, короткая пауза
+    setClock(180);
+    try { sessionStorage.setItem('am03:seen', '1'); } catch (e) { /* приватный режим */ }
+    return new Promise((r) => setTimeout(() => { ldClock && ldClock.classList.add('blink'); setTimeout(r, 600); }, clock.repeat ? 0 : 480));
   }).then(startIntro).catch((e) => { console.error(e); root.classList.add('no-gl'); finishLoaderStatic(); });
 
   function finishLoaderStatic() {
@@ -749,11 +807,37 @@
     st.all = 1; st.allMode = 1; st.wordIn = 0;
     if (!running) { running = true; requestAnimationFrame(loop); }
     const tl = gsap.timeline({ defaults: { ease: 'power2.out' } });
-    // плитки загрузчика разлетаются, под ними — мозаика из наших сайтов, она складывается в фото
-    tl.to(ldTiles, { scale: 1.6, opacity: 0, duration: 0.5, stagger: { each: 0.012, from: 'random' }, ease: 'power2.in' })
+    // горящие плитки часов улетают в лица — там их подхватывает мозаика из наших сайтов, она складывается в фото
+    const lit = [...ldClock.querySelectorAll('.ld-c')].filter((el) => {
+      const cell = clock.cells.find((c) => c.el === el) || clock.colon.find((c) => c.el === el);
+      return cell && (cell.key || clock.colon.includes(cell));
+    });
+    // клетки, стоящие «оборотом», разворачиваем лицом без анимации: полёт задаёт свой transform
+    for (const cell of clock.cells) {
+      if (cell.rot % 360 === 0) continue;
+      cell.el.style.transition = 'none';
+      paint(cell.faces[0], cell.key); paint(cell.faces[1], '');
+      cell.rot = 0; cell.el.style.transform = '';
+    }
+    const faceRect = (r, base) => (r && r[2] > 0 ? r : base ? rectFrom(base, 0, 0, 0, 1) : null);
+    const faces = [faceRect(L.S, L.baseS), faceRect(L.B, L.baseB)].filter(Boolean);
+    const fly = lit.map((el, i) => {
+      const r = el.getBoundingClientRect();
+      const f = faces[i % faces.length] || [W * 0.3, H * 0.2, W * 0.4, H * 0.6];
+      // точка внутри лица (верхние ⅔ рамки портрета — там глаза и лицо)
+      const tx = f[0] + f[2] * (0.25 + 0.5 * Math.random()), ty = f[1] + f[3] * (0.18 + 0.42 * Math.random());
+      const s = Math.max(1, (L.cell || 24) / Math.max(1, r.width));
+      return { el, x: tx - (r.left + r.width / 2), y: ty - (r.top + r.height / 2), s };
+    });
+    tl.to(loader, { backgroundColor: 'rgba(11,11,12,0)', duration: 0.9, ease: 'power2.inOut' })
       .to('.ld-count', { opacity: 0, duration: 0.3 }, '<')
-      .to(loader, { opacity: 0, duration: 0.45, ease: 'power1.inOut', onComplete: () => { loader.style.display = 'none'; } }, '-=.25')
-      .to(st, { all: 0, duration: 1.7, ease: 'power2.inOut' }, '-=.2')
+      .to(ldClock.querySelectorAll('.ld-c:not(.colon) b:not(.lit)'), { opacity: 0, duration: 0.3 }, '<')
+      .to(fly.map((f) => f.el), {
+        x: (i) => fly[i].x, y: (i) => fly[i].y, scale: (i) => fly[i].s, rotation: () => (Math.random() - 0.5) * 30,
+        opacity: 0, duration: 1.05, ease: 'expo.inOut', stagger: { each: 0.004, from: 'center' }
+      }, '<')
+      .add(() => { loader.style.display = 'none'; }, '>-0.05')
+      .to(st, { all: 0, duration: 1.7, ease: 'power2.inOut' }, '<-0.55')
       .to(st, { wordIn: 1, duration: 2.6, ease: 'power1.inOut' }, '<+.55')
       .fromTo('[data-in]', { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.9, stagger: 0.07, ease: 'power3.out' }, '<+1.3')
       .fromTo('#nav', { opacity: 0 }, { opacity: 1, duration: 0.9 }, '<')
@@ -809,6 +893,10 @@
       return;
     }
     requestAnimationFrame(loop);
+    // на 120 Гц — через кадр (perf.fpsCap); при смене ступени качества пересобираем размер холста
+    const Q = window.PENUMBRA_UI && window.PENUMBRA_UI.quality;
+    if (Q && Q.capMs && t - last < Q.capMs) return;
+    if (Q && Q.scale !== qScale) { qScale = Q.scale; setCanvasSize(); dirty = 2; }
     now = t / 1000;
     const dtRaw = (t - last) / 1000; last = t;
     const dt = Math.min(0.05, dtRaw);
@@ -1028,7 +1116,8 @@
     }
     if (frame % 10 === 0) {
       hintA.style.opacity = painted > 900 ? '.45' : '1';
-      hintB.style.opacity = usedHold ? '0' : (painted > 600 ? '.9' : '.6');
+      // вторая подсказка — только после первого движения курсора по сцене
+      hintB.style.opacity = usedHold || painted === 0 ? '0' : (painted > 600 ? '.9' : '.6');
       curL.style.opacity = painted > 400 || sp > 0.02 ? '0' : '1';
     }
   }

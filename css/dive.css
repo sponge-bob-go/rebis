@@ -10,10 +10,13 @@
 .dp-track{height:100%;background:#0a0a0a}
 html:not(.rm) .dp-p:not(:last-child) .dp-track{height:calc(100% + 100lvh)}
 .dp-sheet{
-  position:sticky;top:0;height:100lvh;overflow:hidden;isolation:isolate;background:var(--bg);
+  position:sticky;top:0;height:100lvh;overflow:hidden;isolation:isolate;
   display:grid;grid-template-columns:minmax(0,27%) minmax(0,1fr);gap:5vw;align-items:center;
   padding:0 5vw 4vh;transform-origin:50% 0;will-change:transform
 }
+/* фон листа — отдельный слой: скругление листа при въезде меняет только обрезку, весь экран не перерисовывается */
+.dp-sheet::before{content:'';position:absolute;inset:0;z-index:-3;background:var(--bg);pointer-events:none;will-change:transform}
+.dp-p:not(.in-view):not(.prepare-cover) .dp-sheet::before{will-change:auto}
 .dp-flip .dp-sheet{grid-template-columns:minmax(0,1fr) minmax(0,27%)}
 .dp-flip .dp-copy{grid-column:2;grid-row:1}
 .dp-flip .dp-win{grid-column:1;grid-row:1}
@@ -75,6 +78,10 @@ html:not(.rm) .dp-p:not(:last-child) .dp-track{height:calc(100% + 100lvh)}
 .dp-view iframe{border:0;transform-origin:top left;opacity:0;transition:opacity .6s}
 .dp-view.is-ready iframe{opacity:1}
 .dp-view.is-ready img{visibility:hidden;transition:visibility 0s .6s}
+/* снимок на время прокрутки (js/dive.js): появляется сразу, тает за .3 с, когда живой сайт уже на месте */
+.dp-view .dp-shot{position:absolute;left:0;top:0;width:100%;z-index:1;opacity:0;visibility:hidden;pointer-events:none;will-change:transform;transition:opacity .3s cubic-bezier(.19,1,.22,1),visibility 0s .3s}
+.dp-view .dp-shot img{position:static;display:block;width:100%;height:auto;object-fit:fill;visibility:visible}
+.dp-view.is-shot .dp-shot{opacity:1;visibility:visible;transition:none}
 .dp-glare{position:absolute;inset:0;z-index:3;pointer-events:none;background:radial-gradient(60% 70% at center,#fff,transparent 70%);top:-20%;bottom:20%;opacity:0}
 
 /* обложка: на весь экран, схлопывается в окно */
@@ -104,7 +111,7 @@ html:not(.rm) .dp-p:not(:last-child) .dp-track{height:calc(100% + 100lvh)}
 .dp-hud-t b{font-weight:400;opacity:.6;font-variant-numeric:tabular-nums}
 .dp-hud button.on .dp-hud-t,.dp-hud button:hover .dp-hud-t{opacity:1}
 .dp-hud i{position:relative;display:block;height:2px;width:100%;background:rgba(255,255,255,.25);overflow:hidden;border-radius:2px}
-.dp-hud u{position:absolute;inset:0;background:#fff;transform:scaleX(0);transform-origin:0 50%}
+.dp-hud u{position:absolute;inset:0;background:#fff;transform:scaleX(0);transform-origin:0 50%;will-change:transform}
 
 /* ===== Проекты ===== */
 /* Morpho */
@@ -132,7 +139,7 @@ html:not(.rm) .dp-p:not(:last-child) .dp-track{height:calc(100% + 100lvh)}
 .dp-sds .dp-screen{box-shadow:0 0 0 2px #131311,.9vw 1.1vw 0 #131311}
 .dp-sds .dp-cover{color:#10100f}
 .dp-sds .dp-cover-bg{background:#d9fa32}
-.dp-sds .dp-cover-t{font:700 min(40vw,62svh)/1 'C-Oswald',sans-serif;letter-spacing:-.06em;text-shadow:-1.4vw 1.2vw #fc82bd,1.4vw -1.2vw #fff}
+.dp-sds .dp-cover-t{font:700 min(40vw,62svh)/1 'C-Oswald',sans-serif;letter-spacing:-.06em}
 
 /* Calypso */
 .dp-calypso-studio{--bg:#f2ecdd;--fg:#471017;--chrome:#fbf7ee;--chrome-t:#471017}
@@ -201,13 +208,17 @@ html:not(.rm) .dp-p:not(:last-child) .dp-track{height:calc(100% + 100lvh)}
 .dp-morpho .dp-cover-bg::after{content:'';position:absolute;inset:0;background:linear-gradient(#071c1330,#061b16a0)}
 .cx-layer{position:absolute;background:center/100% 100% no-repeat;will-change:transform}
 .cx-rays{position:absolute;inset:-30%;opacity:0;pointer-events:none;mix-blend-mode:screen;transform-origin:70% 0;will-change:transform,opacity}
+.cx-rays canvas{position:absolute;inset:0;width:100%;height:100%}
+.cx-rays.is-baked::before{display:none}
 .cx-rays::before{content:'';position:absolute;inset:0;
   background:repeating-conic-gradient(from 200deg at 70% 0,#fff4d600 0deg 7deg,#fff4d633 9deg 11deg,#fff4d600 14deg 22deg);
   -webkit-mask:linear-gradient(#000 10%,transparent 75%);mask:linear-gradient(#000 10%,transparent 75%);filter:blur(6px)}
 .cx-pollen{position:absolute;inset:0;pointer-events:none}
 .dp-morpho:is(.in-view,.prepare-cover) .cx-pollen i{will-change:transform}
-.cx-pollen i{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);border-radius:50%;
-  background:radial-gradient(#fff6d8,#ffe9a800 70%);opacity:calc(.35 + var(--z) * .35);filter:blur(calc((1.6 - var(--z)) * 1px))}
+.cx-pollen i{position:absolute;left:var(--x);top:var(--y);border-radius:50%;
+  /* мягкость дальних пылинок — шире и мягче градиент, а не filter: blur (он пересчитывался каждый кадр) */
+  width:calc(var(--s) + (1.6 - var(--z)) * 2.4px);height:calc(var(--s) + (1.6 - var(--z)) * 2.4px);margin:calc((var(--z) - 1.6) * 1.2px);
+  background:radial-gradient(closest-side,#fff6d8,#ffefc4c0 calc(70% - (1.6 - var(--z)) * 25%),#ffe9a800);opacity:calc(.35 + var(--z) * .35)}
 
 /* Versana: строительные и размерные линии, плоскости */
 .cx-arch{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
@@ -218,8 +229,12 @@ html:not(.rm) .dp-p:not(:last-child) .dp-track{height:calc(100% + 100lvh)}
 .cx-dim text{fill:#f4efe9;font:500 11px/1 'Inter',system-ui,sans-serif;letter-spacing:.08em}
 .cx-plane{position:absolute;opacity:0;pointer-events:none;border:1px solid #f4efe966;background:linear-gradient(135deg,#f4efe91c,#f4efe908);will-change:transform}
 
-/* SDS: тени названия раздвигаются от скорости прокрутки; бегущие строки */
-.dp-sds .dp-cover-t{text-shadow:calc(-1.4vw * var(--kick,1)) calc(1.2vw * var(--kick,1)) #fc82bd,calc(1.4vw * var(--kick,1)) calc(-1.2vw * var(--kick,1)) #fff}
+/* SDS: тени названия раздвигаются от скорости прокрутки; бегущие строки.
+   Тени — ::before/::after каждой буквы (раньше text-shadow): --kick двигает только эти слои, без перерисовки */
+.dp-sds .dp-cover-t > span{position:relative}
+.dp-sds .dp-cover-t > span::before,.dp-sds .dp-cover-t > span::after{content:attr(data-ch);position:absolute;left:0;top:0;z-index:-1;will-change:transform}
+.dp-sds .dp-cover-t > span::before{color:#fc82bd;transform:translate3d(calc(-1.4vw * var(--kick,1)),calc(1.2vw * var(--kick,1)),0)}
+.dp-sds .dp-cover-t > span::after{color:#fff;transform:translate3d(calc(1.4vw * var(--kick,1)),calc(-1.2vw * var(--kick,1)),0)}
 .cx-run{position:absolute;left:0;margin:0;white-space:nowrap;font:700 min(14vw,20svh)/1 'C-Oswald',sans-serif;text-transform:uppercase;letter-spacing:-.03em;
   color:transparent;-webkit-text-stroke:1.5px #10100f;opacity:0;pointer-events:none;will-change:transform}
 .cx-run-a{top:4vh}
@@ -229,10 +244,17 @@ html:not(.rm) .dp-p:not(:last-child) .dp-track{height:calc(100% + 100lvh)}
 .cx-glow{position:absolute;inset:-10%;opacity:0;pointer-events:none;mix-blend-mode:soft-light;
   background:radial-gradient(ellipse 45% 55% at 55% 42%,#fff3d4 0,#ffdcae88 35%,transparent 70%)}
 
-/* ТандеМ: хромовые буквы — блик проходит по названию и проявляет его; по фону — блик с цветной кромкой */
-.dp-tandem-site .dp-cover-t span{color:transparent;-webkit-background-clip:text;background-clip:text;
-  background-image:linear-gradient(100deg,#262626 calc(var(--sx,0%) - 26%),#7c7c7c calc(var(--sx,0%) - 9%),#fff var(--sx,0%),#4f4f4f calc(var(--sx,0%) + 5%),#bdbdbd calc(var(--sx,0%) + 13%),#262626 calc(var(--sx,0%) + 28%));
-  background-size:calc(var(--n,6) * 100%) 100%;background-position:calc(var(--i) / (var(--n,6) - 1) * 100%) 0}
+/* ТандеМ: хромовые буквы — блик проходит по названию и проявляет его; по фону — блик с цветной кромкой.
+   Буквы — тёмные (#262626, как градиент блика вне полосы); светлая часть — белая копия букв в окне-полосе
+   .cx-band, маска полосы повторяет прежний градиент блика. Полоса едет transform, копия внутри — навстречу:
+   свет бежит по стоящим буквам без перерисовки */
+.dp-tandem-site .dp-cover-t > span:not(.cx-band){color:#262626}
+.cx-band{position:absolute;top:0;bottom:0;left:0;width:54%;overflow:hidden;pointer-events:none;will-change:transform;
+  -webkit-mask-image:linear-gradient(100deg,transparent,#0006 31.5%,#000 48.1%,#00000030 57.4%,#000000b3 72.2%,transparent);
+  mask-image:linear-gradient(100deg,transparent,#0006 31.5%,#000 48.1%,#00000030 57.4%,#000000b3 72.2%,transparent)}
+.cx-chrome{position:absolute;top:0;left:0;height:100%;width:185.19%;padding:0 .04em .14em;white-space:nowrap;color:#fff;will-change:transform}
+/* буквы копии рисуются в слой копии: иначе мягкая маска полосы не ложится на отдельные слои букв */
+.dp-cover-t .cx-chrome span{will-change:auto}
 .cx-sheen{position:absolute;top:-20%;bottom:-20%;left:0;width:60%;opacity:0;pointer-events:none;mix-blend-mode:screen;will-change:transform;
   background:linear-gradient(90deg,transparent 30%,#5fd7ff10 40%,#ffffff2e 48%,#ffffff70 50%,#ffffff2e 52%,#ff6bd610 60%,transparent 70%)}
 .dp-p:not(.in-view) .cx-pollen,.dp-p:not(.in-view) .cx-rays{display:none}

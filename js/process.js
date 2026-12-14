@@ -15,6 +15,8 @@
   точки на них движутся вместе с прокруткой. Под каждым этапом — черта его хода, у активного
   номера — маленький знак той же фазы, что на схеме. Последний экран раздела перекрывает финал
   (js/finale.js), поэтому ход Луны заканчивается, когда край финала появляется снизу.
+  Скорость: в покое сцена дышит на 30 кадрах, во время прокрутки затмение считается в уменьшенном
+  буфере; в DOM пишется только изменившееся (put/fadeTo), невидимые группы схемы спрятаны целиком.
 */
 (() => {
   'use strict';
@@ -29,6 +31,23 @@
   const buttons = [...section.querySelectorAll('.pr-b')];
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const sm = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  // В DOM пишем только изменившееся: одинаковое значение не трогает стиль, не пересчитывает маску SVG
+  // и не запускает перерасчёт стилей у всего раздела. Прозрачные группы схемы прячем целиком.
+  const written = new WeakMap();
+  function put(el, key, v) {
+    let m = written.get(el);
+    if (!m) written.set(el, m = {});
+    if (m[key] === v) return;
+    m[key] = v;
+    if (key[0] === '@') el.setAttribute(key.slice(1), v);
+    else if (key[0] === '-') el.style.setProperty(key, v);
+    else el.style[key] = v;
+  }
+  function fadeTo(el, v) {
+    const o = v.toFixed(3);
+    put(el, 'opacity', o);
+    put(el, 'visibility', o === '0.000' ? 'hidden' : '');
+  }
 
   // Луна чуть крупнее Солнца: полная фаза настоящая, а контакты II и III не сливаются на схеме
   const K = 1.15;
@@ -91,6 +110,39 @@
   }
   stage.classList.add(renderer ? 'is-' + renderer.kind : 'is-lines');
 
+  // ---------- 03:00 ----------
+  // Таймкод: ночь идёт вместе с прокруткой — p≈.36 → 01:00:00, к .74 → 02:59:00, затем секунды
+  // до 02:59:59, на .78 — 03:00:00 (взрыв), к ≈.95 — 06:00:00 (рассвет). Тишина перед взрывом (hush):
+  // меню, текст и схема уходят, «03:00» из звёзд сжимается в точку — на ней встаёт ✱ слогана.
+  const FXE = Object.assign({ hush: true, timecode: true }, (window.PENUMBRA && window.PENUMBRA.eclipse) || {});
+  const root = document.documentElement;
+  const tcEl = !RM && FXE.timecode ? document.createElement('p') : null;
+  if (tcEl) { tcEl.className = 'pr-time mono'; tcEl.setAttribute('aria-hidden', 'true'); stage.appendChild(tcEl); }
+  const hushEl = !RM && art && FXE.hush && window.AM03_STAR ? document.createElement('p') : null;
+  if (hushEl) {
+    hushEl.className = 'pr-hush';
+    hushEl.setAttribute('aria-hidden', 'true');
+    hushEl.innerHTML = '<span class="ph-t"><span class="sl-g">Never Stop</span> <span class="sl-f">F</span></span>' +
+      '<span class="ph-s">' + window.AM03_STAR('pr-star') + '</span>' +
+      '<span class="ph-t"><span class="sl-f">cking</span> <span class="sl-g">Working.</span></span>';
+    stage.appendChild(hushEl);
+  }
+  const hushText = hushEl ? [...hushEl.querySelectorAll('.ph-t')] : [];
+  const hushStar = hushEl && hushEl.querySelector('.ph-s');
+  let starOff = null;                                    // центр ✱ относительно левого верхнего угла строки
+  const two = (n) => String(n).padStart(2, '0');
+  function timecode(p) {
+    const seg = (a, b, x, y) => x + (y - x) * clamp((p - a) / (b - a), 0, 1);
+    let sec;                                             // секунды от полуночи
+    if (p < .36) sec = seg(.12, .36, 0, 3600);
+    else if (p < .74) sec = seg(.36, .74, 3600, 179 * 60);
+    else if (p < .78) sec = 179 * 60 + Math.min(59, Math.floor(seg(.74, .78, 0, 60)));
+    else sec = seg(.78, .95, 180 * 60, 360 * 60);
+    sec = Math.floor(sec);
+    return two(Math.floor(sec / 3600)) + ':' + two(Math.floor(sec / 60) % 60) + ':' + two(sec % 60);
+  }
+  let hushed = false, droned = false, boomed = false;
+
   let G = null, dirty = true, lastP = -1, active = -1, night = false, totality = false;
 
   function layout() {
@@ -143,6 +195,7 @@
     G.planet = tall ? [W * 0.86, by + bh * 0.08] : [bx + bw * 0.2, by + bh * 0.06];
 
     if (renderer) renderer.resize(W, H, rs);
+    starOff = null;
     dirty = true;
   }
 
@@ -238,26 +291,41 @@
   }
 
   function apply(st) {
-    stage.style.setProperty('--quiet', st.hush.toFixed(3));
+    put(stage, '--quiet', st.hush.toFixed(2));
     const sky = E.sky(st.night, 0.2, st.cool);
-    stage.style.setProperty('--sky', `rgb(${sky.join(',')})`);
+    put(stage, '--sky', `rgb(${sky.join(',')})`);
     const isNight = st.night > .465 && st.p < .943;
     // Keep the inactive steps legible even when the sky passes through mid-grey.
     const dusk = sm(.06,.43,st.night)*(1-sm(.54,.96,st.night));
-    stage.style.setProperty('--dusk', dusk.toFixed(3));
+    put(stage, '--dusk', dusk.toFixed(2));
     if (isNight !== night) { night = isNight; stage.classList.toggle('is-night', night); }
     // гравированный контур Солнца уступает место настоящему свету
-    svg.style.opacity = (1-sm(.84,.923,st.p)).toFixed(3);
+    fadeTo(svg, 1-sm(.84,.923,st.p));
     const sunOp = RM ? 0.22 : clamp(1 - sm(.19,.28,st.p) + sm(.945,.999,st.p), 0, 1);
-    gSun.style.opacity = (sunOp * (1 - 0.6 * st.night)).toFixed(3);
-    gLines.style.opacity = ((1-st.hush)*(1-st.night)).toFixed(3);
-    gLab.style.opacity = (1-st.night).toFixed(3);
-    const inner = (1 - st.night).toFixed(3);                // контакты II и III совпадают с диском Луны — ночью их не видно
-    ghosts[1].style.opacity = inner; ghosts[2].style.opacity = inner; ticks.style.opacity = (0.7 * (1 - 0.6 * st.night)).toFixed(3);
+    fadeTo(gSun, sunOp * (1 - 0.6 * st.night));
+    fadeTo(gLines, (1-st.hush)*(1-st.night));
+    fadeTo(gLab, 1-st.night);
+    const inner = 1 - st.night;                            // контакты II и III совпадают с диском Луны — ночью их не видно
+    fadeTo(ghosts[1], inner); fadeTo(ghosts[2], inner); put(ticks, 'opacity', (0.7 * (1 - 0.6 * st.night)).toFixed(3));
     if (!RM) setActive(stepOf(st.p));
+    if (tcEl) {
+      const t = timecode(st.p);
+      if (tcEl.textContent !== t) tcEl.textContent = t;
+      fadeTo(tcEl, sm(.1, .14, st.p) * (1 - sm(.955, .985, st.p)));
+    }
+    // тишина: меню прячется (CSS: .is-hush), текст раздела уходит совсем
+    const isHush = FXE.hush && !RM && st.hush > .35;
+    if (isHush !== hushed) { hushed = isHush; root.classList.toggle('is-hush', hushed); }
+    if (!RM) {
+      if (st.hush > .25 && !droned && st.p < .78) { droned = true; dispatchEvent(new CustomEvent('rebis:sound', { detail: 'drone' })); }
+      if (st.hush < .05) droned = false;
+      if (st.p > .782 && st.p < .82 && !boomed) { boomed = true; dispatchEvent(new CustomEvent('rebis:sound', { detail: 'boom' })); }
+      if (st.p < .77) boomed = false;
+    }
     if (art) {
       const zoom = st.zoom;
-      canvas.style.transform = svg.style.transform = 'scale('+zoom+')';
+      const scale = 'scale('+zoom.toFixed(4)+')';
+      put(canvas, 'transform', scale); put(svg, 'transform', scale);
       // Номера остаются в пределах схемы, а орбиты гаснут перед текстом.
       if (G.labelZoom !== zoom) {
         G.labelZoom = zoom;
@@ -275,6 +343,21 @@
       const y = G.sy + (st.moon[1]-G.sy)*zoom;
       art.place(x,y,st.rs*K*zoom,st.rs*K*1.92);
       art.draw(st.p,st.time);
+      if (hushEl) {
+        // строка слогана: ✱ стоит ровно в точке, куда сжались звёзды; текст появляется и уходит, ✱ — дышит до взрыва
+        const tIn = sm(.73, .75, st.p), tOut = 1 - sm(.763, .777, st.p);
+        const sOp = sm(.722, .742, st.p) * (1 - sm(.781, .79, st.p));
+        if (sOp > 0) {
+          if (!starOff) {
+            const hr = hushEl.getBoundingClientRect(), sr = hushStar.getBoundingClientRect();
+            starOff = [sr.left - hr.left + sr.width / 2, sr.top - hr.top + sr.height / 2];
+          }
+          put(hushEl, 'transform', `translate3d(${(x - starOff[0]).toFixed(1)}px,${(y - starOff[1]).toFixed(1)}px,0)`);
+        }
+        fadeTo(hushEl, sOp > 0 ? 1 : 0);
+        for (const t of hushText) fadeTo(t, tIn * tOut);
+        fadeTo(hushStar, sOp);
+      }
     }
 
     // орбиты прорисовываются с наступлением полной фазы, каждая следующая — чуть позже
@@ -282,17 +365,19 @@
     // звук (js/micro.js, если включён): колокол при входе в полную фазу
     if (!RM && tot > 0.9 && !totality && st.p < .67) dispatchEvent(new CustomEvent('rebis:sound', { detail: 'chime' }));
     totality = tot > 0.9 ? true : tot < 0.5 ? false : totality;
-    gOrb.style.opacity = (tot * (RM ? .9 : .38)).toFixed(3);
-    omMoon.setAttribute('cx', st.moon[0].toFixed(1)); omMoon.setAttribute('cy', st.moon[1].toFixed(1));
-    orbits.forEach((o, k) => {
+    fadeTo(gOrb, tot * (RM ? .9 : .38));
+    // маска «за Луной» нужна, только пока видна хоть одна из групп под ней
+    const masked = written.get(svg).visibility !== 'hidden' && (tot > 0 || written.get(gLines).visibility !== 'hidden' || written.get(gSun).visibility !== 'hidden');
+    if (masked) { put(omMoon, '@cx', st.moon[0].toFixed(1)); put(omMoon, '@cy', st.moon[1].toFixed(1)); }
+    if (tot > 0 || RM) orbits.forEach((o, k) => {
       const t = clamp(tot * 1.5 - k * 0.22, 0, 1);
       const off = (1 - t * t * (3 - 2 * t)).toFixed(4);
-      o.front.style.strokeDashoffset = off; o.back.style.strokeDashoffset = off;
+      put(o.front, 'strokeDashoffset', off); put(o.back, 'strokeDashoffset', off);
       // точка: угол по эллипсу растёт с прокруткой; в локальных осях эллипса, затем поворот на наклон пути
       const th = ORBITS[k][2] + st.p * ORBITS[k][3] * Math.PI * 2, lx = Math.cos(th) * o.A, ly = Math.sin(th) * o.B;
-      o.dot.setAttribute('cx', (G.sx + lx * DIR[0] - ly * DIR[1]).toFixed(1));
-      o.dot.setAttribute('cy', (G.sy + lx * DIR[1] + ly * DIR[0]).toFixed(1));
-      o.dot.style.opacity = t.toFixed(3);
+      put(o.dot, '@cx', (G.sx + lx * DIR[0] - ly * DIR[1]).toFixed(1));
+      put(o.dot, '@cy', (G.sy + lx * DIR[1] + ly * DIR[0]).toFixed(1));
+      put(o.dot, 'opacity', t.toFixed(3));
     });
 
     // ход этапов: черта под этапом растёт вместе с прокруткой; у активного номера — знак фазы
@@ -302,7 +387,7 @@
         const k = clamp((st.p - edges[i]) / (edges[i + 1] - edges[i]), 0, 1);
         if (Math.abs(k - (b._k ?? -1)) > 0.002) { b._k = k; b.style.setProperty('--k', k.toFixed(3)); }
       });
-      mark.style.setProperty('--mx', clamp(st.d * 4.2, -9, 9).toFixed(2) + 'px');
+      put(mark, '--mx', clamp(st.d * 4.2, -9, 9).toFixed(1) + 'px');
     }
   }
 
@@ -343,23 +428,39 @@
     });
   }
 
-  let lastT = 0, markBusy = true;
+  // Темп: кадр сцены зовёт общий планировщик (js/main.js, не чаще perf.fpsCap). Когда прокрутка стоит,
+  // затмение и звёзды только «дышат» — для этого хватает perf.idleFps (30), и считаем их в полном разрешении;
+  // во время прокрутки основной проход затмения идёт в уменьшенном буфере (perf.dynamicResolution).
+  const Q = window.PENUMBRA_UI && window.PENUMBRA_UI.quality;
+  let lastT = 0, markBusy = true, lastIdle = 0, stillFor = 0, soft = false;
   function frame() {
     if (!G) return;
     const p = RM ? STILL : trigger ? trigger.progress : 0;
-    const time = performance.now() / 1000;
+    const now = performance.now(), time = now / 1000;
     const dt = Math.min(0.05, Math.max(0.001, time - (lastT || time)));
     lastT = time;
     if (!RM && (markBusy || dirty)) markBusy = moveMark(dt) || dirty;
     const moving = Math.abs(p - lastP) > 1e-5;
     if (moving) markBusy = true;
+    stillFor = moving || dirty ? 0 : stillFor + dt;
+    if (renderer && renderer.setScale) {
+      const q = Q ? Q.scale : 1;
+      // полное разрешение возвращается через 0,12 с покоя — глаз не замечает, что во время прокрутки было мягче
+      const k = Q && Q.dynamic && stillFor < 0.12 && !RM ? Math.min(q, 0.72) : q;
+      renderer.setScale(k, q < 1);
+      // остановились после мягкого кадра — один раз перерисовываем чётко, даже если сцена не анимирована
+      if (k < q) soft = true;
+      else if (soft && !moving) { soft = false; dirty = true; }
+    }
     if (!moving && !dirty) {
       if (document.hidden || RM) return;
+      if (Q && now - lastIdle < Q.idleMs && stillFor > 0.12) return;
+      lastIdle = now;
       if (art) art.draw(lastP,time);
       if (renderer && G.animated) renderer.draw(compute(lastP,time));
       return;
     }
-    lastP = p; dirty = false;
+    lastP = p; dirty = false; lastIdle = now;
     const st = compute(p, RM ? 0 : time);
     G.animated = st.animated;
     apply(st);
@@ -385,7 +486,7 @@
   frame();
   new ResizeObserver(() => { layout(); frame(); }).observe(stage);
   if (document.fonts) document.fonts.ready.then(() => { dirty = true; frame(); });
-  if (!RM && window.PENUMBRA_UI && window.PENUMBRA_UI.watchSection) window.PENUMBRA_UI.watchSection(section, frame);
+  if (!RM && window.PENUMBRA_UI && window.PENUMBRA_UI.watchSection) window.PENUMBRA_UI.watchSection(section, frame, { gl: true });
   else if (!RM) gsap.ticker.add(frame);
 
   // монотонная кубическая интерполяция (Фрич — Карлсон): без перелётов между опорными точками

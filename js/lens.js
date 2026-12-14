@@ -108,7 +108,7 @@
   const paper = document.createElement('canvas');
   const ctx = paper.getContext('2d');
 
-  let width = 1, height = 1, scale = 1, progress = 0;
+  let width = 1, height = 1, scale = 1, qScale = 1, progress = 0;
   let mouseX = 0, mouseY = 0, targetX = 0, targetY = 0;
 
 
@@ -134,6 +134,16 @@
     return img;
   });
   let firstSheet;
+  // запись стиля только при изменении значения: одинаковые записи каждый кадр всё равно будят пересчёт стилей
+  const styleCache = new WeakMap();
+  function put(el, prop, v) {
+    let c = styleCache.get(el);
+    if (!c) styleCache.set(el, c = {});
+    if (c[prop] === v) return;
+    c[prop] = v;
+    if (prop[0] === '-') el.style.setProperty(prop, v); else el.style[prop] = v;
+  }
+  function hide(el, h) { if (el.hidden !== h) el.hidden = h; }
   const focusX = .245, focusY = .32;
   // Одна выборка цветов для сетки. Во время движения нет чтения пикселей.
   const cells = [];
@@ -165,15 +175,16 @@
     const k = Math.min(1, side / short);
     const dx = Math.max(0, (width - side/k)/2);
     const dy = Math.max(0, (height - side/k)/2);
-    firstSheet.style.setProperty('--tile-origin',k === 1 ? '50% 0' : 'center');
-    firstSheet.style.setProperty('--tile-title',dive === 1 ? 'none' : Math.min(1,.83*side/(width*k)+.17*dive));
-    firstSheet.style.setProperty('--tile-meta',dive < .94 ? 'hidden' : 'visible');
-    firstSheet.style.setProperty('--tile-alpha',show);
-    firstSheet.style.setProperty('--tile-scale', k === 1 ? 'none' : k);
+    put(firstSheet,'--tile-origin',k === 1 ? '50% 0' : 'center');
+    put(firstSheet,'--tile-title',dive === 1 ? 'none' : Math.min(1,.83*side/(width*k)+.17*dive).toFixed(4));
+    put(firstSheet,'--tile-meta',dive < .94 ? 'hidden' : 'visible');
+    put(firstSheet,'--tile-alpha',show.toFixed(4));
+    put(firstSheet,'--tile-scale', k === 1 ? 'none' : k.toFixed(5));
     const curve = relief * side/k;
-    firstSheet.style.setProperty('--opening', dive === 1 ? 'none' :
-      `inset(${dy}px ${dx}px round ${curve*.055}px ${curve*.055}px ${curve*.32}px ${curve*.32}px)`);
-    mosaic.hidden = !reveal || dive === 1;
+    const r1 = (curve*.055).toFixed(1), r2 = (curve*.32).toFixed(1);
+    put(firstSheet,'--opening', dive === 1 ? 'none' :
+      `inset(${dy.toFixed(1)}px ${dx.toFixed(1)}px round ${r1}px ${r1}px ${r2}px ${r2}px)`);
+    hide(mosaic, !reveal || dive === 1);
     if (mosaic.hidden) return;
     if (!mosaic.width || mosaic.width !== canvas.width || mosaic.height !== canvas.height) {
       mosaic.width = canvas.width;
@@ -253,7 +264,8 @@
   function resize() {
     width = stage.clientWidth;
     height = stage.clientHeight;
-    scale = Math.min(devicePixelRatio, 1.65, 2300 / Math.max(width, height));
+    qScale = UI.quality ? UI.quality.scale : 1;
+    scale = Math.max(1, Math.min(devicePixelRatio, 1.65, 2300 / Math.max(width, height)) * qScale);
     canvas.width = paper.width = Math.round(width * scale);
     canvas.height = paper.height = Math.round(height * scale);
     gl.viewport(0, 0, canvas.width, canvas.height);
@@ -345,6 +357,8 @@
   let dirty = true, lastT = 0;
   const cursor = { x: -1e4, y: -1e4, in: false };
   function draw() {
+    // ступень автокачества (js/main.js) сменилась — пересобираем холст
+    if (UI.quality && UI.quality.scale !== qScale) { resize(); dirty = true; }
     const now = performance.now() / 1000;
     const dt = lastT ? Math.min(0.05, now - lastT) : 1 / 60;
     lastT = now;
@@ -357,22 +371,22 @@
     // DOM-бабочка до передачи
     if (!handed) {
       const B = flight(dt);
-      butterfly.style.width = B.small + 'px';
-      butterfly.style.setProperty('--fold-l', B.foldL.toFixed(2) + 'deg');
-      butterfly.style.setProperty('--fold-r', B.foldR.toFixed(2) + 'deg');
-      butterfly.style.transform = `translate3d(${B.x.toFixed(2)}px,${B.y.toFixed(2)}px,0) translate(-50%,-50%) scale(${B.k.toFixed(4)}) rotate(${B.rot.toFixed(2)}deg)`;
+      put(butterfly, 'width', B.small.toFixed(1) + 'px');
+      put(butterfly, '--fold-l', B.foldL.toFixed(2) + 'deg');
+      put(butterfly, '--fold-r', B.foldR.toFixed(2) + 'deg');
+      put(butterfly, "transform", `translate3d(${B.x.toFixed(2)}px,${B.y.toFixed(2)}px,0) translate(-50%,-50%) scale(${B.k.toFixed(4)}) rotate(${B.rot.toFixed(2)}deg)`);
       // тень гаснет к передаче: дальше движется камера
       const sh = Math.round(B.live * 20) / 20;
       if (sh !== fx.shadow) { fx.shadow = sh; butterfly.style.filter = sh > 0 ? `drop-shadow(5px 16px 12px rgba(17,38,45,${(0.27 * sh).toFixed(3)}))` : 'none'; }
     }
 
     if (dirty) {
-      sheet.style.setProperty('--exit', smooth(.22,.42).toFixed(4));
-      canvas.style.visibility = progress >= .5 ? 'hidden' : '';
-      butterfly.style.visibility = progress >= .737 ? 'hidden' : '';
+      put(sheet, '--exit', smooth(.22,.42).toFixed(4));
+      put(canvas, 'visibility', progress >= .5 ? 'hidden' : '');
+      put(butterfly, 'visibility', progress >= .737 ? 'hidden' : '');
       if (!handed) {
-        firstSheet.style.setProperty('--tile-alpha',0);
-        mosaic.hidden = true;
+        put(firstSheet,'--tile-alpha','0');
+        hide(mosaic, true);
       }
     }
     if (!dirty && !(moving && progress < .5)) return;
@@ -387,12 +401,11 @@
       const y = height/2 + (.5-focusY)*offset*6/7;
       puzzle(span,x,y);
       if (progress >= .737) return;
-      butterfly.style.width = base.small + 'px';
-      butterfly.style.filter = 'none';
-      fx.shadow = 0;
-      butterfly.style.setProperty('--fold-l','0deg');
-      butterfly.style.setProperty('--fold-r','0deg');
-      butterfly.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%) scale(${span / base.small})`;
+      put(butterfly, 'width', base.small.toFixed(1) + 'px');
+      if (fx.shadow !== 0) { butterfly.style.filter = 'none'; fx.shadow = 0; }
+      put(butterfly, '--fold-l', '0deg');
+      put(butterfly, '--fold-r', '0deg');
+      put(butterfly, "transform", `translate3d(${x}px,${y}px,0) translate(-50%,-50%) scale(${span / base.small})`);
       return;
     }
     if (progress >= .5) return;
@@ -443,7 +456,7 @@
     };
     const trigger = ScrollTrigger.create({ trigger: section, start: 'top top', end: 'bottom bottom', onUpdate: update, onRefresh: update });
     // кадр — только пока секция на экране
-    const stop = UI.watchSection(section, draw);
+    const stop = UI.watchSection(section, draw, { gl: true });
     canvas.addEventListener('webglcontextlost', () => {
       butterfly.remove();
       mosaic.remove();

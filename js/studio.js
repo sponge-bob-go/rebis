@@ -11,6 +11,10 @@
   — фольга: дальше эта полоса бесконечно катится снизу вверх — голубой перелив, белый блик,
     блёстки, свечение по контуру. Сильнее всего на тёмной одежде и волосах, лица почти не трогает.
     Курсор наклоняет «карточку»: перелив смещается по спектру и вспыхивает рядом с ним.
+  — AM03.: ореол на бумаге — спектральные нити каустики, как свет сквозь призму; по краю силуэта —
+    тонкий радужный кант; на тёмной одежде — мелкая голографическая мозаика; из шва, пока портреты
+    расходятся, выходит лист света с пылью. Каждый эффект — флаг в js/config.js (PENUMBRA.studioGlow);
+    флаги вшиваются в шейдер при сборке (#define), выключенный эффект ничего не стоит.
   Без WebGL и при reduced motion работает версия на DOM.
 */
 (() => {
@@ -185,7 +189,7 @@
     if (glView) glView.frame();
   }
   addEventListener('resize', () => { layout(); set(pS ?? 0); });
-  window.PENUMBRA_UI.watchSection(pin, frame);
+  window.PENUMBRA_UI.watchSection(pin, frame, { gl: true });
 
   function createGL() {
     const canvas = document.createElement('canvas');
@@ -193,6 +197,14 @@
     canvas.setAttribute('aria-hidden', 'true');
     const gl = canvas.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true, depth: false, stencil: false });
     if (!gl) return null;
+
+    // эффекты свечения из js/config.js → #define в шейдере
+    const FX = Object.assign({ caustics: true, spectralRim: true, fineFoil: true, seamSheet: true },
+      (window.PENUMBRA && window.PENUMBRA.studioGlow) || {});
+    // только на компьютере: на телефоне студия остаётся какой была
+    const DESK = matchMedia('(hover:hover) and (pointer:fine)').matches && innerWidth > 820;
+    const DEFS = !DESK ? '' : [['caustics', 'CAUSTICS'], ['spectralRim', 'SPECTRAL_RIM'], ['fineFoil', 'FINE_FOIL'], ['seamSheet', 'SEAM_SHEET']]
+      .filter(([k]) => FX[k]).map(([, d]) => `#define ${d}`).join('\n');
 
     // общий шум для обоих шейдеров
     const NOISE = `
@@ -249,6 +261,7 @@
     // Голографическая карточка. Расстояния — в css px экрана, полоса меряется в долях высоты портретов.
     const FS = `#version 300 es
       precision highp float;
+      ${DEFS}
       out vec4 o;
       uniform sampler2D tS, tB, tF, aS, aB;  // tF — атлас разводов (см. FFS), aS/aB — размытые слои (см. AFS)
       uniform float fw;
@@ -272,6 +285,8 @@
         return mix(vec3(.12,.42,.78), vec3(.76,.98,1.), k);
       }
       vec3 screen(vec3 a, vec3 b){ return 1. - (1. - a) * (1. - b); }
+      // мягкий спектр (косинусная палитра): красный → жёлтый → зелёный → голубой → фиолетовый по кругу
+      vec3 spectrum(float t){ return .5 + .5 * cos(6.283185 * (t + vec3(0., .67, .33))); }
       vec4 tex(bool l, vec2 uv, float lv){ if (l) return textureLod(tS, uv, lv); return textureLod(tB, uv, lv); }
       vec4 aux(bool l, vec2 uv){ if (l) return textureLod(aS, uv, 0.); return textureLod(aB, uv, 0.); }
       vec2 field(bool l, vec2 uv){
@@ -295,7 +310,40 @@
         float ex = min(uv.x - lo, hi - uv.x) * size.x * sc;
         float ey = bottom - P.y;
         float et = uv.y * size.y * sc + .1 * unit;
-        if (ex < 0. || ey < 0. || et < 0.) { o = vec4(0.); return; }
+        if (ex < 0. || ey < 0. || et < 0.) {
+          o = vec4(0.);
+#ifdef SEAM_SHEET
+          // лист света из шва: пока половины расходятся, из щели бьёт свет, в нём летит пыль.
+          // Спектральная кайма по краям листа, ядро — холодный перламутр (на светлой бумаге белый не виден).
+          float sa = smoothstep(0., .05, seam.z) * (1. - smoothstep(.5, .95, seam.z));
+          float dxs = abs(P.x - seam.x), hw = seam.y * .5;
+          if (sa > 0. && ey > 0. && dxs < hw + 48.) {
+            float topY = g.y - g.w * sc;
+            float vy = smoothstep(0., .12 * unit, ey) * smoothstep(topY - .04 * unit, topY + .18 * unit, P.y);
+            float wv = hw * .7 + 2.5;
+            float core = exp(-dxs * dxs / (2. * wv * wv));
+            // лучи внутри листа: медленные продольные пряди
+            float ray = .7 + .3 * noise(vec2(dxs * .35 + 3., P.y * .004 - time * .25));
+            float a1 = core * .42 * ray;
+            vec3 c1 = mix(vec3(.5, .76, 1.), vec3(.82, .94, 1.), core);
+            float fr = exp(-pow((dxs - hw * .85 - 3.) / 3., 2.)) * .3;
+            vec3 c2 = spectrum(dxs / (hw + 8.) * .6 + P.y / unit * .25 - time * .08);
+            // пылинки: решётка 7 px, редкие точки медленно поднимаются в луче и мерцают
+            vec2 dp = vec2(P.x, P.y + time * 14.) / 7.;
+            vec2 di = floor(dp), df = fract(dp) - .5;
+            float h1 = hash(di), h2 = hash(di + 4.1);
+            vec2 dv2 = df - (vec2(h1, h2) - .5) * .6;
+            float mote = step(.9, h1) * exp(-dot(dv2, dv2) * 90.) * (.55 + .45 * sin(time * (2. + 3. * h2) + h1 * 40.));
+            mote *= .75 * exp(-dxs * dxs / (2. * (wv * 1.6 + 6.) * (wv * 1.6 + 6.)));
+            // всё в premultiplied: цвет не ярче альфы, иначе на светлой бумаге выходит белая полоса
+            vec4 sh = vec4(c1 * a1, a1);
+            sh += vec4(c2 * fr, fr) * (1. - sh.a);
+            sh += vec4(vec3(.42, .68, 1.) * mote, mote) * (1. - sh.a);
+            o = sh * (sa * vy);
+          }
+#endif
+          return;
+        }
 
         vec4 dust = vec4(0.);
         float resolve = 1.;
@@ -373,7 +421,8 @@
           // складки ткани: градиент размытой яркости → «нормаль» карточки
           // перепад размытой яркости на 4 css px экрана
           vec2 du = vec2(4. / (size.x * sc), 0.), dv = vec2(0., 4. / (size.y * sc));
-          vec2 nrm = vec2(aux(l, uv + du).r - ax.r, aux(l, uv + dv).r - ax.r) * 6.;
+          vec4 a1 = aux(l, uv + du), a2 = aux(l, uv + dv);
+          vec2 nrm = vec2(a1.r - ax.r, a2.r - ax.r) * 6.;
 
           // материалы: волосы (выше глаз), тёмная ткань, белая рубашка, кожа
           float hairM = smoothstep(.1, .22, (g.y - P.y) / unit) * (1. - faceM);
@@ -396,6 +445,15 @@
           vec3 wash = HB * E * .42 + HA * amb * .46;
           vec3 rays = mix(HB, vec3(.92, .99, 1.), caustic) * threads;
           col = screen(col, clamp((wash + rays) * spec, 0., 1.) * mat * shim);
+#ifdef FINE_FOIL
+          // голографическая мозаика: ячейки 5 px карточки, у каждой свой «угол решётки»;
+          // наклон карточки курсором и проход полосы прокручивают спектр в ячейках по-разному
+          vec2 fi = floor(q / 5.);
+          float fh = hash(fi + 1.7), fh2 = hash(fi + 5.3);
+          vec3 foil = spectrum(fh * .35 + hueB * 1.3 + light.w * (fh2 - .5) * 3. + d * .4);
+          float fk = mat * (E * .5 + mx * .6 + amb * .3) * (.35 + .65 * fh2 * fh2) * shim;
+          col = screen(col, foil * clamp(fk, 0., 1.) * .42);
+#endif
           // 2) белая рубашка: пастельный оттенок умножением (screen на белом ничего не даёт)
           col *= mix(vec3(1.), mix(HB, vec3(1.), .15), whiteM * E * .5) * mix(vec3(1.), HA, whiteM * (amb * 1.6 + mx * .25));
           // 3) кожа: только лёгкий перламутр
@@ -417,11 +475,30 @@
           // 5) контурный свет изнутри силуэта
           float rim = c.a * clamp(1. - ax.b, 0., 1.);
           col = screen(col, mix(HB, vec3(1.), .4) * rim * (C * 1.15 + E * .8 + amb * .7 + mx * .5) * mix(.3, 1., max(mat, whiteM)));
+#ifdef SPECTRAL_RIM
+          // острый спектральный кант: ~1.5 px по самому краю силуэта (наружу — туда, где размытая альфа падает);
+          // цвет бежит по спектру вдоль контура и сдвигается наклоном карточки
+          vec2 an = vec2(a1.b - ax.b, a2.b - ax.b);
+          float anl = length(an);
+          if (anl > 1e-4) {
+            vec2 on = -an / anl;
+            float aout = tex(l, uv + on * (1.5 / sc) / size, lc - log2(dpr) - .25).a;
+            float edgeS = clamp(c.a - aout, 0., 1.);
+            vec3 rs = spectrum(atan(on.y, on.x) * .159 + P.y / unit * .7 + light.w * 1.5 - time * .05);
+            float rk = edgeS * (C * 1.4 + E * .7 + mx * .9 + amb * .55) * (1. - faceM * .6);
+            col = screen(col, mix(rs, vec3(1.), .2) * clamp(rk, 0., 1.));
+          }
+#endif
 
           // 6) блёстки: вспыхивают там, где проходит блик, и изредка — между проходами
-          vec2 gq = q / 9., gi = floor(gq), gf = fract(gq) - .5;
+#ifdef FINE_FOIL
+          const float GS = 6.;
+#else
+          const float GS = 9.;
+#endif
+          vec2 gq = q / GS, gi = floor(gq), gf = fract(gq) - .5;
           float r1 = hash(gi), r2 = hash(gi + 7.13), r3 = hash(gi + 3.71);
-          vec2 gd = (gf - (vec2(r1, r2) - .5) * .5) * 9. * sc;
+          vec2 gd = (gf - (vec2(r1, r2) - .5) * .5) * GS * sc;
           float tw = pow(.5 + .5 * sin(time * (1.4 + r1 * 2.4) + r2 * 60.), 12.);
           float sp = exp(-dot(gd, gd) * .9) + .5 * (exp(-abs(gd.x) * .8 - gd.y * gd.y * 3.) + exp(-abs(gd.y) * .8 - gd.x * gd.x * 3.));
           float glint = dot(amp, exp(-xc * xc / (2. * .035 * .035)));
@@ -455,7 +532,21 @@
         float halo = glowA * (1. - c.a) * fade * (C * .88 + wide * .62 + mx * .12 + amb * .3);
         halo = clamp(halo + (hash(P * dpr + fract(time) * 7.) - .5) / 255., 0., .62);
         vec3 hc = pearl(hueB + .12);
+#ifdef CAUSTICS
+        // каустика на бумаге: нити световой «воды» расщеплены по каналам (три выборки со сдвигом),
+        // поэтому каждая нить — радуга, как свет сквозь призму; у контура свет плотнее и белее
+        if (halo > .002) {
+          float fr = field(l, uv + vec2(0., .0045)).x, fb = field(l, uv - vec2(0., .0045)).x;
+          vec3 th3 = smoothstep(.5, 1., vec3(fr, fl.x, fb));
+          float far = clamp(1. - glowA * 1.4, 0., 1.);
+          vec3 tint = mix(vec3(1.), spectrum(fl.y * 1.3 + far * .9 + d * .4 + light.w), .45 + .35 * far);
+          vec3 ccol = mix(hc, tint, .35) * .35 + th3 * tint;
+          float ca = halo * (.38 + .9 * max(th3.r, max(th3.g, th3.b)));
+          outp += vec4(clamp(ccol, 0., 1.), 1.) * clamp(ca, 0., .7) * (1. - outp.a);
+        }
+#else
         outp += vec4(hc, 1.) * halo * (1. - outp.a);
+#endif
         outp = mix(dust,outp,resolve);
         o = outp;
       }`;
@@ -546,9 +637,10 @@
     const PERIOD = 2.1;
     const loop = { on: false, a: 0, t: 0 };
 
+    let qScale = 1;
     function resize() {
       const full = Math.min(devicePixelRatio || 1, 1.75);
-      dpr = full;
+      dpr = Math.max(1, full * qScale);
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       fieldSize();
 
@@ -565,6 +657,9 @@
 
     function draw() {
       if (!view.ready) return;
+      // ступень автокачества (js/main.js) сменилась — меняем разрешение холста
+      const Q = window.PENUMBRA_UI.quality;
+      if (Q && Q.scale !== qScale) { qScale = Q.scale; resize(); }
       const time = (performance.now() - t0) / 1000;
       const dt = Math.min(0.1, Math.max(0, time - tPrev));
       tPrev = time;
@@ -586,7 +681,7 @@
       }
       if (loop.a > 0) loop.t += dt;
 
-      const animating = dev > 0 || loop.a > 0;
+      const animating = dev > 0 || loop.a > 0 || (DESK && FX.seamSheet && G.split > 0 && G.split < 0.95);
       if (!view.dirty && !animating) { return; }
       view.dirty = false;
 

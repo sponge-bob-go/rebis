@@ -266,7 +266,7 @@
     type.height=Math.round(type.width*.27);
     water.height=Math.round(h*dpr);
     ink.font='400 300px "Bodoni Moda", serif';
-    const m=ink.measureText('REBIS');
+    const m=ink.measureText('AM03.');
     const scale=type.width*.935/((m.actualBoundingBoxLeft+m.actualBoundingBoxRight)||m.width);
     ink.fillStyle='#f4f4f2';
     ink.fillRect(0,0,type.width,type.height);
@@ -274,8 +274,8 @@
     ink.scale(scale,scale);
     ink.fillStyle=ink.strokeStyle='#161616';
     ink.lineWidth=.95;
-    ink.fillText('REBIS',0,0);
-    ink.strokeText('REBIS',0,0);
+    ink.fillText('AM03.',0,0);
+    ink.strokeText('AM03.',0,0);
     shore=type.clientHeight;
     renderer.resize();
     renderer.draw(still.matches ? 0 : clock());
@@ -309,10 +309,15 @@
     }
     if (complete) rainStart=-10;
   }
+  // на 120 Гц вода рисуется через кадр (perf.fpsCap в js/config.js)
+  let painted=0;
   function loop(now) {
+    raf=requestAnimationFrame(loop);
+    const cap=window.PENUMBRA_UI.quality?.capMs||0;
+    if (now-painted<cap) return;
+    painted=now;
     fall(now*.001);
     renderer.draw(now*.001);
-    raf=requestAnimationFrame(loop);
   }
   function drop(x,y,t,k) {
     drops.set([x,y,t,k],next*4);

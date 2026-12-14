@@ -119,6 +119,31 @@
   measureLive();
   addEventListener('resize', measureLive);
 
+  // ---------- Кейсы на другом адресе (casesOrigin в js/config.js) ----------
+  // Сайты кейсов на другом регистрируемом домене браузер запускает в отдельном процессе: их скрипты,
+  // раскладка и прокрутка больше не делят поток с главной. Общение — только сообщениями (js/preview-guest.js):
+  //   главная → кейс: { rebis: 'preview', state: 'play' | 'pause' }, { rebis: 'scroll', y }
+  //   кейс → главная: { rebis: 'ready', scrollHeight }, { rebis: 'metrics', scrollHeight }, { rebis: 'key', key: 'Escape' }
+  // Пустой casesOrigin — кейсы лежат рядом (как раньше), тот же протокол плюс прямой доступ к документу.
+  const CASES = (() => {
+    try { return C.casesOrigin ? new URL(C.casesOrigin, location.href) : null; } catch (e) { return null; }
+  })();
+  const remote = !!CASES && CASES.origin !== location.origin;
+  const guestOrigin = remote ? CASES.origin : location.origin;
+  const caseUrl = (c) => (remote ? new URL(c.path, CASES.href.replace(/\/?$/, '/')).href : c.path);
+  const guests = new Map();
+  function tell(frame, msg) { try { frame.contentWindow.postMessage(msg, guestOrigin); } catch (e) { /* фрейм уже выгружен */ } }
+  function listen(frame, handler) { if (frame.contentWindow) guests.set(frame.contentWindow, handler); }
+  addEventListener('message', (e) => {
+    if (e.origin !== guestOrigin) return;
+    const d = e.data;
+    if (!d || typeof d.rebis !== 'string') return;
+    if (d.rebis === 'key' && d.key === 'Escape') { closeLive(); return; }
+    const h = guests.get(e.source);
+    if (h) h(d);
+  });
+  const cases = { remote, origin: guestOrigin, url: caseUrl, tell, listen, forget: (frame) => frame.contentWindow && guests.delete(frame.contentWindow) };
+
   const rectOf = (from) => {
     const r = from && (from.getBoundingClientRect ? from.getBoundingClientRect() : from);
     return r && r.width > 4 && r.height > 4 && r.bottom > 0 && r.top < innerHeight ? r : null;
@@ -164,6 +189,11 @@
   function boot(c, y) {
     liveFrame.title = `Сайт ${c.title}`;
     liveFrame.onload = () => {
+      if (remote) {
+        // другой процесс: прокрутку передаём сообщением, снимок убираем, когда кейс сказал «готов»
+        listen(liveFrame, (d) => { if (d.rebis === 'ready') { tell(liveFrame, { rebis: 'scroll', y }); if (liveCase === c && liveOpen) gsap.to(poster, { opacity: 0, duration: 0.45, onComplete: () => { poster.hidden = true; } }); } });
+        return;
+      }
       hookEsc(liveFrame);
       let doc = null;
       try {
@@ -175,7 +205,7 @@
       const reveal = () => { if (liveCase === c && liveOpen) gsap.to(poster, { opacity: 0, duration: 0.45, onComplete: () => { poster.hidden = true; } }); };
       if (doc && doc.fonts) doc.fonts.ready.then(reveal); else reveal();
     };
-    liveFrame.src = c.path;
+    liveFrame.src = caseUrl(c) + (remote ? '#live' : '');
   }
 
   function openLive(c, y = 0, from = null, lend = null) {
@@ -184,7 +214,7 @@
     dispatchEvent(new CustomEvent('rebis:sound', { detail: 'whoosh' }));
     $('#live-t').textContent = c.title;
     $('#live-f').textContent = `${c.field}, ${c.city}`;
-    $('#live-ext').href = c.path;
+    $('#live-ext').href = caseUrl(c);
     settleFlight();
     const source = lend ? lend.screen : from;
     const r = rectOf(source);
@@ -252,7 +282,10 @@
     if (rv && !RM) {
       // сайт главы возвращается к своему месту в прокрутке за время полёта
       let step = null;
-      if (L) {
+      if (L && remote) {
+        const y1 = L.targetY();
+        step = (t) => { if (t < 0.02) tell(L.frame, { rebis: 'scroll', y: y1 }); };
+      } else if (L) {
         try {
           const w = L.frame.contentWindow, y0 = w.scrollY, y1 = L.targetY();
           step = (t) => w.scrollTo({ top: Math.round(y1 + (y0 - y1) * t), behavior: 'instant' });
@@ -277,8 +310,34 @@
   const scenes = new Map(), active = new Set();
   const blocked = () => document.hidden || root.matches('.is-live, .is-explore');
   let paused = blocked(), ticking = false;
+  // Общий темп сцен. На экранах 120 Гц тяжёлые (WebGL) сцены рисуются через кадр — не чаще ~60 раз в секунду
+  // (прокрутка Lenis при этом идёт на полной частоте). По среднему интервалу между кадрами подбирается
+  // качество: если кадры не успевают (больше 19 мс), разрешение сцен снижается на ступень; после 2,5 с
+  // ровной работы — поднимается обратно, и каждое новое падение удваивает это ожидание.
+  const PERF = C.perf || {};
+  const capMs = PERF.fpsCap ? 1000 / PERF.fpsCap - 4.5 : 0;
+  const LEVELS = [1, .85, .72, .6];
+  const forced = parseFloat(new URLSearchParams(location.search).get('quality')) || 0;
+  let level = 0, ema = 16.7, calm = 0, patience = 2500, lastPaint = 0;
+  const quality = {
+    get scale() { return forced || LEVELS[level]; },
+    get idleMs() { return PERF.idleFps ? 1000 / PERF.idleFps - 4 : 0; },
+    capMs,                                     // для сцен со своим циклом (первый экран, вода): пропуск кадра раньше этого срока
+    get level() { return forced ? 0 : level; },
+    dynamic: PERF.dynamicResolution !== false
+  };
+  const heavy = new WeakSet();                  // сцены на WebGL: им — потолок частоты; DOM-сценам — полная частота
   function paintScenes() {
-    for (const draw of active) draw();
+    const now = performance.now(), dt = now - lastPaint;
+    if (dt < capMs) { for (const draw of active) if (!heavy.has(draw)) draw(now); return; }
+    lastPaint = now;
+    if (dt < 120 && PERF.autoQuality !== false && !forced) {
+      ema += (dt - ema) * 0.08;
+      if (ema > 19 && level < LEVELS.length - 1) { level++; ema = 16.7; calm = 0; patience = Math.min(patience * 2, 20000); }
+      else if (ema < 17.8 && level > 0) { if ((calm += dt) > patience) { level--; calm = 0; } }
+      else calm = 0;
+    }
+    for (const draw of active) draw(now);
   }
   function schedule() {
     const run = !paused && active.size > 0;
@@ -307,7 +366,9 @@
     }
     schedule();
   });
-  function watchSection(section, frame) {
+  // opts.gl — сцена рисует WebGL: ей потолок частоты (perf.fpsCap)
+  function watchSection(section, frame, opts) {
+    if (opts && opts.gl) heavy.add(frame);
     if (!scenes.has(section)) {
       scenes.set(section, { visible: !visibility, frames: new Set() });
       visibility?.observe(section);
@@ -323,14 +384,19 @@
       schedule();
     };
   }
-  window.PENUMBRA_UI = { openLive, watchSection, liveSize, preparation: [], get paused() { return paused; } };
+  window.PENUMBRA_UI = { openLive, watchSection, liveSize, quality, cases, preparation: [], get paused() { return paused; } };
 
   // ---------- Финал ----------
   const acts = $('#ct-actions');
   if (acts) {
     const ok = C.contacts.filter((c) => c.href);
     acts.innerHTML = ok.length
-      ? ok.map((c, i) => `<a class="ct-btn${i === 0 ? ' main' : ''}" href="${c.href}" target="_blank" rel="noopener"><span data-depth=".05">${c.label}</span><i class="ct-arr" aria-hidden="true" data-depth=".18">↗</i></a>`).join('')
+      ? ok.map((c, i) => {
+        // почта: тема письма уже заполнена, адрес заодно копируется (js/details.js показывает тост)
+        const mail = /^mailto:/i.test(c.href);
+        const href = mail && !/[?&]subject=/i.test(c.href) ? c.href + (c.href.includes('?') ? '&' : '?') + 'subject=' + encodeURIComponent('Проект для AM03.') : c.href;
+        return `<a class="ct-btn${i === 0 ? ' main' : ''}" href="${href}"${mail ? ' data-mail' : ' target="_blank" rel="noopener"'}><span data-depth=".05">${c.label}</span><i class="ct-arr" aria-hidden="true" data-depth=".18">↗</i></a>`;
+      }).join('')
       : C.contacts.map((c, i) => `<a class="ct-btn${i === 0 ? ' main' : ''}" href="#contact" data-todo><span data-depth=".05">${c.label}</span><i class="ct-arr" aria-hidden="true" data-depth=".18">↗</i></a>`).join('');
     // заглушка: пока ссылок нет, кнопка честно говорит об этом
     $$('[data-todo]', acts).forEach((a) => a.addEventListener('click', (e) => {

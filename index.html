@@ -3,12 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Rebis — сайты для компаний, которым важно, какими их видят</title>
-<meta name="description" content="Rebis — студия Богдана и Сергея. Проектируем и разрабатываем сайты и цифровые продукты для крупных компаний.">
+<title>AM03. — сайты для компаний, которым важно, какими их видят</title>
+<meta name="description" content="AM03. — студия Богдана и Сергея. Проектируем и разрабатываем сайты и цифровые продукты для компаний, которым важно, какими их видят.">
 <meta name="theme-color" content="#F4F4F2">
-<meta property="og:title" content="Rebis — студия Богдана и Сергея">
+<meta property="og:title" content="AM03. — Never Stop F✱cking Working.">
 <meta property="og:description" content="Проектируем и разрабатываем сайты для компаний, которым важно, какими их видят.">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="AM03.">
+<meta property="og:image" content="img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="AM03. — Never Stop F✱cking Working.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%23111%22/%3E%3Cpath d=%22M16 6.5a9.5 9.5 0 0 0 0 19z%22 fill=%22%23F4F4F2%22/%3E%3Cpath d=%22M16 7.3a8.7 8.7 0 0 1 0 17.4%22 fill=%22none%22 stroke=%22%23F4F4F2%22 stroke-width=%221.6%22/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/bodoni-moda-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/golos-text-cyrillic-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -16,26 +23,26 @@
 <link rel="preload" href="img/sergey.webp" as="image">
 <link rel="preload" href="img/bogdan.webp" as="image">
 <link rel="preload" href="img/atlas.webp" as="image">
-<link rel="stylesheet" href="css/fonts.css">
-<link rel="stylesheet" href="css/site.css?v=acd572ddc3">
-  <link rel="stylesheet" href="css/cover.css">
-<link rel="stylesheet" href="css/dive.css">
-<link rel="stylesheet" href="css/process.css">
-  <link rel="stylesheet" href="css/names.css">
-  <link rel="stylesheet" href="css/gallery.css">
+<link rel="stylesheet" href="css/fonts.css?v=14c7169946">
+<link rel="stylesheet" href="css/site.css?v=4fc1b1bca8">
+  <link rel="stylesheet" href="css/cover.css?v=adbf0481bb">
+<link rel="stylesheet" href="css/dive.css?v=79811513fe">
+<link rel="stylesheet" href="css/process.css?v=5195848fbe">
+  <link rel="stylesheet" href="css/names.css?v=42c48da89c">
+  <link rel="stylesheet" href="css/gallery.css?v=1e36982487">
 <script>document.documentElement.classList.add('js');try{if(matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElement.classList.add('rm')}catch(e){}</script>
 </head>
 <body>
 
 <div class="loader" id="loader" aria-hidden="true">
-  <div class="ld-grid" id="ld-grid"></div>
-  <p class="ld-count"><span id="ld-n">0</span></p>
+  <div class="ld-clock" id="ld-clock"></div>
+  <p class="ld-count mono"><span id="ld-n">0</span>%</p>
 </div>
 
 <div class="cursor" id="cursor" aria-hidden="true"><span class="cur-ring"></span><span class="cur-l" id="cur-l">Проведите</span></div>
 
 <header class="nav ui" id="nav">
-  <a class="nav-logo" href="#top" aria-label="Rebis, наверх"><svg class="nav-mark" viewBox="-10 -10 20 20" aria-hidden="true"><path class="nm-lit" d="M0 -8A8 8 0 0 0 0 8A0 8 0 0 0 0 -8Z"/><circle r="8.4"/></svg><span>Rebis</span></a>
+  <a class="nav-logo" href="#top" aria-label="AM03., наверх"><span>AM03</span><svg class="nav-mark" viewBox="-10 -10 20 20" aria-hidden="true"><path class="nm-lit" d="M0 -8A8 8 0 0 0 0 8A0 8 0 0 0 0 -8Z"/><circle r="8.4"/></svg></a>
   <nav class="nav-links" aria-label="Разделы">
     <a href="#work">Работы</a>
     <a href="#studio">Студия</a>
@@ -43,24 +50,25 @@
     <a href="#contact">Контакты</a>
   </nav>
   <div class="nav-r">
+    <p class="nav-time" id="nav-time" hidden><i class="nt-dot" aria-hidden="true"></i><span class="mono" id="nav-clock"></span><span class="sr-only" id="nav-status"></span></p>
     <button class="nav-snd" id="nav-snd" type="button" aria-pressed="false" aria-label="Звук интерфейса"><i></i><i></i><i></i><i></i></button>
     <a class="nav-cta" href="#contact">Обсудить проект</a>
   </div>
 </header>
 
 <main>
-  <section class="hero" id="top" aria-label="Rebis">
+  <section class="hero" id="top" aria-label="AM03.">
     <div class="hero-stage" id="stage">
       <canvas id="gl" aria-hidden="true"></canvas>
 
       <!-- Без WebGL и при reduced motion видна эта статичная версия -->
       <div class="hero-static" aria-hidden="true">
-        <p class="hs-word">REBIS</p>
+        <p class="hs-word">AM03.</p>
         <img class="hs-p hs-s" src="img/sergey.webp" alt="" width="1200" height="1600">
         <img class="hs-p hs-b" src="img/bogdan.webp" alt="" width="1086" height="1448">
       </div>
 
-      <h1 class="sr-only">Rebis — студия Богдана и Сергея: сайты и цифровые продукты для крупных компаний</h1>
+      <h1 class="sr-only">AM03. — студия Богдана и Сергея: сайты и цифровые продукты для компаний, которым важно, какими их видят</h1>
 
       <div class="tags" aria-hidden="true">
         <div class="tag" id="tag-s"><span class="tag-line"></span><span class="tag-dot"></span><p class="tag-t"><b>Сергей</b><span>сооснователь, CEO</span></p></div>
@@ -68,18 +76,13 @@
       </div>
 
       <div class="hero-copy ui" data-in>
-        <p class="hc-def">Rebis — по-латыни «двойная вещь». Студия Богдана и&nbsp;Сергея</p>
+        <p class="hc-def"><span class="sr-only">Never Stop Fucking Working.</span><span class="slogan" aria-hidden="true"><span class="sl-g">Never Stop</span> <span class="sl-f">F<i class="am-star-slot"></i>cking</span> <span class="sl-g">Working.</span></span></p>
         <p class="hc-lead">Проектируем и&nbsp;разрабатываем сайты для&nbsp;компаний, которым важно, какими их&nbsp;видят.</p>
       </div>
 
       <div class="hero-hint ui" data-in>
         <p class="hh-a" id="hint-a"><span class="only-fine">Проведите курсором</span><span class="only-touch">Проведите пальцем</span> — мы собраны из&nbsp;своих работ</p>
         <p class="hh-b" id="hint-b">Зажмите кнопку, чтобы увидеть всё сразу</p>
-      </div>
-
-      <div class="hero-meter ui" data-in aria-hidden="true">
-        <span class="hm-ico" id="hm-ico"></span>
-        <p class="hm-t"><span>Фрагменты</span><b>11 наших сайтов</b></p>
       </div>
 
       <p class="hero-scroll ui" data-in aria-hidden="true">Листайте дальше</p>
@@ -91,12 +94,12 @@
       <section class="mf-sheet" aria-label="Манифест">
         <p class="mf-text">
           <span>Вашу компанию</span>
-          <span>начинают оценивать</span>
+          <span>оценивают</span>
           <span>задолго до первой</span>
           <span>встречи.</span>
         </p>
-        <p class="mf-close">Мы проектируем это<br>первое впечатление.</p>
-        <p class="mf-sign"><i>Богдан и Сергей,</i> основатели Rebis</p>
+        <p class="mf-close">Поэтому мы<br>не&nbsp;спим.</p>
+        <p class="mf-sign"><i>Богдан и Сергей,</i> основатели AM03.</p>
       </section>
       <section id="work" class="work-intro" aria-labelledby="work-h">
         <h2 class="wi-h" id="work-h">Работы<sup>(0<span id="wi-n">5</span>)</sup></h2>
@@ -178,16 +181,17 @@
   <!-- ===== Финал ===== -->
   <section class="contact" id="contact" aria-labelledby="ct-h">
     <div class="ct-top">
-      <h2 class="ct-h" id="ct-h" data-ink="w">Напишите, какой сайт нужен. В&nbsp;тот&nbsp;же день ответим, как мы&nbsp;его видим.</h2>
+      <h2 class="ct-h" id="ct-h" data-ink="w">Пишите хоть в&nbsp;три ночи. Ответим.</h2>
       <div class="ct-actions" id="ct-actions"></div>
+      <p class="ct-now" id="ct-now" hidden></p>
     </div>
     <div class="ct-cover" aria-hidden="true">
-      <p class="ct-word">REBIS</p>
+      <p class="ct-word">AM03.</p>
       <canvas class="ct-type"></canvas>
       <canvas class="ct-water"></canvas>
     </div>
     <footer class="ct-foot">
-      <span>© 2026 Rebis</span>
+      <span>© 2026 AM03.</span><span class="ct-note"><i class="am-star-slot"></i> И&nbsp;в&nbsp;три часа ночи тоже.</span>
       <nav aria-label="Разделы внизу"><a href="#work">Работы</a><a href="#studio">Студия</a><a href="#approach">Подход</a><a href="#top">Наверх</a></nav>
     </footer>
   </section>
@@ -205,28 +209,31 @@
   </div>
 </main>
 
-<script src="js/vendor/gsap.min.js"></script>
-<script src="js/vendor/ScrollTrigger.min.js"></script>
-<script src="js/vendor/lenis.min.js"></script>
-<script src="js/config.js"></script>
-<script src="js/preload.js"></script>
-<script src="js/cursor.js"></script>
-<script src="js/cover.js"></script>
-<script src="js/main.js"></script>
-<script src="js/nav.js"></script>
-<script src="js/lens.js?v=932b624a59"></script>
-<script src="js/case-transitions.js?v=029fce49f5"></script>
-  <script src="js/dive.js?v=111b6c93ea"></script>
-<script src="js/eclipse.js"></script>
-<script src="js/constellation.js"></script>
-<script src="js/process.js"></script>
-<script src="js/finale.js"></script>
-<script src="js/water.js"></script>
-<script src="js/names.js"></script>
-<script src="js/gallery.js"></script>
-<script src="js/micro.js"></script>
-<script src="js/studio.js"></script>
-<script src="js/studio-tools.js"></script>
-<script src="js/hero.js"></script>
+<script src="js/vendor/gsap.min.js?v=5e6e6cba1d"></script>
+<script src="js/vendor/ScrollTrigger.min.js?v=00a3e5c78a"></script>
+<script src="js/vendor/lenis.min.js?v=81fb34b58a"></script>
+<script src="js/config.js?v=28757b17f3"></script>
+<script src="js/star.js?v=94b5dab417"></script>
+<script src="js/preload.js?v=caab7effaa"></script>
+<script src="js/cursor.js?v=fbbcf8450f"></script>
+<script src="js/cover.js?v=db3276cce4"></script>
+<script src="js/main.js?v=f5fc24a4d0"></script>
+<script src="js/nav.js?v=52b7581472"></script>
+<script src="js/lens.js?v=811eb229e7"></script>
+<script src="js/case-transitions.js?v=815a88e5df"></script>
+  <script src="js/dive.js?v=98f85659b1"></script>
+<script src="js/eclipse.js?v=057f26d136"></script>
+<script src="js/clock-stars.js?v=4caadaa01f"></script>
+<script src="js/constellation.js?v=29be22e209"></script>
+<script src="js/process.js?v=4e1c0da8a1"></script>
+<script src="js/finale.js?v=337849de36"></script>
+<script src="js/water.js?v=9590ba8f90"></script>
+<script src="js/names.js?v=0625407872"></script>
+<script src="js/gallery.js?v=4ee142e77a"></script>
+<script src="js/micro.js?v=e2fd50e51d"></script>
+<script src="js/details.js?v=208d556f00"></script>
+<script src="js/studio.js?v=f23ff93708"></script>
+<script src="js/studio-tools.js?v=2f6956f625"></script>
+<script src="js/hero.js?v=e1e8b7234f"></script>
 </body>
 </html>

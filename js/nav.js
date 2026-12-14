@@ -32,7 +32,7 @@
     const k = Math.cos(p * Math.PI * 2);
     const s1 = p < 0.5 ? 1 : 0;
     const s2 = p < 0.5 ? (k > 0 ? 0 : 1) : (k < 0 ? 0 : 1);
-    return `M0 ${-r}A${r} ${r} 0 0 ${s1} 0 ${r}A${(Math.abs(k) * r).toFixed(2)} ${r} 0 0 ${s2} 0 ${-r}Z`;
+    return `M0 ${-r}A${r} ${r} 0 0 ${s1} 0 ${r}A${(Math.abs(k) * r).toFixed(1)} ${r} 0 0 ${s2} 0 ${-r}Z`;
   }
 
   // какой раздел сейчас на экране: «Работы» начинаются с кейсов
@@ -62,7 +62,7 @@
     });
   }
 
-  let active = -2, lastP = -1;
+  let active = -2, lastP = -1, litD = '';
   // Высота страницы и верх каждого раздела запоминаются и пересчитываются только при изменении размеров:
   // чтение геометрии на каждом событии прокрутки заставляло браузер пересчитывать раскладку в каждом кадре.
   const geo = { max: 1, tops: [] };
@@ -79,7 +79,12 @@
   if (window.ResizeObserver) new ResizeObserver(remeasure).observe(document.body);
   function update() {
     const prog = Math.min(1, Math.max(0, scrollY / geo.max));
-    if (lit && Math.abs(prog - lastP) > 0.001) { lastP = prog; lit.setAttribute('d', phase((0.75 + prog + sweep) % 1)); }
+    // фаза пишется в DOM, только если строка пути реально изменилась
+    if (lit && Math.abs(prog - lastP) > 0.001) {
+      lastP = prog;
+      const d = phase((0.75 + prog + sweep) % 1);
+      if (d !== litD) { litD = d; lit.setAttribute('d', d); }
+    }
     const ii = Math.round(((0.75 + prog) % 1) * 8) % 8;
     if (icon && ii !== iconI) { iconI = ii; icon.href = ICONS[ii]; }
     let idx = -1;

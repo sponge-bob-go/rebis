@@ -6,6 +6,7 @@
     clip(scene, c, R)    — форма маски обложки при схлопывании, c: 0 → 1;
     render(scene, k)     — движение слоёв; k = { c, p, inn, fade, mx, my, vel, time };
     title(scene, k)      — добавка к transform названия;
+    after(scene, k)      — после того как название и буквы встали (копии букв повторяют их движение);
     live                 — сценарию нужен кадр и без прокрутки (пыльца, блики).
 
   Morpho   — природа и погружение: слои долины (холмы, кроны), пыльца, лучи света.
@@ -13,6 +14,11 @@
   SDS      — кинетическая типографика: скорость прокрутки толкает буквы и бегущие строки, маска сжимается в ритме.
   Calypso  — контур лепестка каллы становится маской и перетекает в окно; мягкий тёплый свет.
   ТандеМ   — хромовый блик проходит по буквам и проявляет название, по фону — блик с цветной кромкой.
+
+  AM03.: вид тот же, но всё, что движется каждый кадр, двигается через transform и opacity, без перерисовки:
+  лучи Morpho — картинка, нарисованная один раз (раньше filter: blur каждый кадр); тени SDS — слои букв
+  (раньше text-shadow перерисовывал огромное название); блик ТандеМ — светлая копия букв в окне-полосе,
+  которое едет transform (раньше перерисовывался градиент букв); плоскости Versana не трогают раскладку.
 */
 (() => {
   'use strict';
@@ -24,6 +30,18 @@
   const seeded = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
 
   const FX = {};
+  const spans = (t) => [...t].map((ch, i) => ch === ' ' ? ' ' : `<span style="--i:${i}">${ch}</span>`).join('');
+  // копии букв повторяют движение настоящих: тот же transform и прозрачность (строки — без пересчёта)
+  function mirror(src, dst, cache) {
+    for (let i = 0; i < dst.length; i++) {
+      const a = src[i], b = dst[i];
+      if (!a || !b) continue;
+      const t = a.style.transform, o = a.style.opacity;
+      if (cache[i * 2] !== t) { cache[i * 2] = t; b.style.transform = t; }
+      if (cache[i * 2 + 1] !== o) { cache[i * 2 + 1] = o; b.style.opacity = o; }
+    }
+  }
+  const put = (el, prop, v) => { if (el['_' + prop] !== v) { el['_' + prop] = v; el.style[prop] = v; } };
 
   // ---------- Morpho ----------
   const AR = 1672 / 941;
@@ -52,6 +70,7 @@
         }));
         scene.fx.rays = scene.cover.querySelector('.cx-rays');
       }
+      bakeRays(scene.fx.rays);
       const bw = bg.offsetWidth, bh = bg.offsetHeight;
       const iw = Math.max(bw, bh * AR), ih = iw / AR, il = (bw - iw) / 2, it = (bh - ih) / 2;
       const strips = [320, 283];
@@ -67,8 +86,8 @@
       const dive = k.c + (1 - k.inn) * 0.4;
       f.layers[0].style.transform = `translate3d(${(-k.mx * 0.6).toFixed(2)}%,${(dive * 4).toFixed(2)}%,0) scale(${(1 + k.c * 0.04).toFixed(4)})`;
       f.layers[1].style.transform = `translate3d(${(-k.mx * 1.8).toFixed(2)}%,${(dive * 26).toFixed(2)}%,0) scale(${(1 + k.c * 0.16).toFixed(4)})`;
-      f.rays.style.opacity = (0.55 * k.inn * (1 - k.c)).toFixed(3);
-      f.rays.style.transform = `rotate(${(-8 + k.p * 30 + k.mx * 3).toFixed(2)}deg)`;
+      put(f.rays, 'opacity', (0.55 * k.inn * (1 - k.c)).toFixed(3));
+      put(f.rays, 'transform', `rotate(${(-8 + k.p * 30 + k.mx * 3).toFixed(2)}deg)`);
       f.motion = k;
     },
     // В покое движется только пыльца.
@@ -82,6 +101,35 @@
       });
     }
   };
+
+  // Лучи Morpho: размытый веер рисуется один раз в холст вполовину разрешения (размытие всё равно мягкое),
+  // дальше слой только поворачивается и гаснет — без filter: blur на каждом кадре.
+  function bakeRays(el) {
+    if (!el || typeof CanvasRenderingContext2D === 'undefined' || !CanvasRenderingContext2D.prototype.createConicGradient) return;
+    const w = Math.round(el.offsetWidth / 2), h = Math.round(el.offsetHeight / 2);
+    if (!w || !h || (el._rw === w && el._rh === h)) return;
+    el._rw = w; el._rh = h;
+    let cv = el.querySelector('canvas');
+    if (!cv) { cv = document.createElement('canvas'); el.append(cv); el.classList.add('is-baked'); }
+    cv.width = w; cv.height = h;
+    const x = cv.getContext('2d');
+    const g = x.createConicGradient((200 - 90) * Math.PI / 180, w * 0.7, 0);
+    // repeating-conic-gradient(from 200deg at 70% 0, #fff4d600 0 7deg, #fff4d633 9deg 11deg, #fff4d600 14deg 22deg)
+    for (let a = 0; a < 360; a += 22) {
+      const st = (d) => Math.min(1, (a + d) / 360);
+      g.addColorStop(st(0), 'rgba(255,244,214,0)'); g.addColorStop(st(7), 'rgba(255,244,214,0)');
+      g.addColorStop(st(9), 'rgba(255,244,214,.2)'); g.addColorStop(st(11), 'rgba(255,244,214,.2)');
+      g.addColorStop(st(14), 'rgba(255,244,214,0)');
+    }
+    x.filter = 'blur(3px)';
+    x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.filter = 'none';
+    x.globalCompositeOperation = 'destination-in';
+    const m = x.createLinearGradient(0, 0, 0, h);
+    m.addColorStop(0.1, '#000'); m.addColorStop(0.75, 'rgba(0,0,0,0)');
+    x.fillStyle = m; x.fillRect(0, 0, w, h);
+    x.globalCompositeOperation = 'source-over';
+  }
 
   // ---------- Versana ----------
   FX.versana = {
@@ -115,6 +163,8 @@
       scene.fx.svg = svg;
       scene.fx.planes = [...scene.cover.querySelectorAll('.cx-plane')];
       scene.fx.box = { x0, x1, y0, y1, W, H };
+      // рамка плоскостей — один раз на раскладку; в кадре меняются только transform и opacity
+      for (const p of scene.fx.planes) Object.assign(p.style, { left: x0 + 'px', top: y0 + 'px', width: (x1 - x0) + 'px', height: (y1 - y0) + 'px' });
     },
     // маска: сначала сходятся верх и низ, затем бока — как сборка по осям
     clip(scene, c, R) {
@@ -133,8 +183,10 @@
       // две полупрозрачные плоскости въезжают с разных сторон и встают в проём окна
       const b = f.box, s1 = range(0.1, 0.7, k.c), s2 = range(0.25, 0.85, k.c);
       const fadeP = (1 - range(0.85, 1, k.c));
-      f.planes[0].style.cssText = `left:${b.x0}px;top:${b.y0}px;width:${b.x1 - b.x0}px;height:${b.y1 - b.y0}px;transform:translate3d(${((1 - s1) * -(b.x1 + 40)).toFixed(1)}px,0,0) skewY(${((1 - s1) * -6).toFixed(2)}deg);opacity:${(0.5 * s1 * fadeP).toFixed(3)}`;
-      f.planes[1].style.cssText = `left:${b.x0}px;top:${b.y0}px;width:${b.x1 - b.x0}px;height:${b.y1 - b.y0}px;transform:translate3d(0,${((1 - s2) * (b.H - b.y0 + 40)).toFixed(1)}px,0) skewX(${((1 - s2) * 8).toFixed(2)}deg);opacity:${(0.35 * s2 * fadeP).toFixed(3)}`;
+      put(f.planes[0], 'transform', `translate3d(${((1 - s1) * -(b.x1 + 40)).toFixed(1)}px,0,0) skewY(${((1 - s1) * -6).toFixed(2)}deg)`);
+      put(f.planes[0], 'opacity', (0.5 * s1 * fadeP).toFixed(3));
+      put(f.planes[1], 'transform', `translate3d(0,${((1 - s2) * (b.H - b.y0 + 40)).toFixed(1)}px,0) skewX(${((1 - s2) * 8).toFixed(2)}deg)`);
+      put(f.planes[1], 'opacity', (0.35 * s2 * fadeP).toFixed(3));
     }
   };
 
@@ -144,7 +196,12 @@
       const word = (scene.project.title + ' · ').repeat(8);
       return `<p class="cx-run cx-run-a" aria-hidden="true">${word}</p><p class="cx-run cx-run-b" aria-hidden="true">${word}</p>`;
     },
-    layout(scene) { scene.fx.runs = [...scene.cover.querySelectorAll('.cx-run')]; },
+    layout(scene) {
+      scene.fx.runs = [...scene.cover.querySelectorAll('.cx-run')];
+      // розовая и белая тени буквы — её ::before/::after (см. css): сдвиг (--kick) двигает только эти слои,
+      // а не перерисовывает огромное название, как text-shadow
+      for (const el of scene.coverLetters) el.dataset.ch = el.textContent;
+    },
     // ритм: маска сжимается четырьмя мягкими «ударами» — пауза, рывок, пауза (без мигания)
     clip(scene, c, R) {
       const beats = 4, q = c * beats, i = Math.floor(q), e = q >= beats ? beats : i + ease((q - i) * 1.25);
@@ -164,7 +221,7 @@
       f.runs[0].style.opacity = f.runs[1].style.opacity = o;
       // тени-дубли названия раздвигаются от скорости
       const kick = Math.round((1 + Math.abs(f.kick) * 1.6) * 50) / 50;
-      if (kick !== f.lastKick) { f.lastKick = kick; scene.cover.style.setProperty('--kick', kick); }
+      if (kick !== f.lastKick) { f.lastKick = kick; scene.coverT.style.setProperty('--kick', kick); }
       if (Math.abs(f.kick) > 0.002) scene.dirty = true;
     },
     title(scene) {
@@ -208,7 +265,7 @@
     layout(scene) { scene.fx.glow = scene.cover.querySelector('.cx-glow'); },
     clip(scene, c, R) {
       if (c <= 0) return 'none';
-      const r = scene.rect, W = scene.sheet.clientWidth, H = scene.sheet.clientHeight;
+      const r = scene.rect, W = r.SW, H = r.SH;
       const wx = r.l + r.w / 2, wy = r.t + r.h / 2;
       // 1) лепесток огромный (больше экрана) и сжимается к окну; 2) перетекает в прямоугольник окна
       const s = range(0, 0.62, c), m = range(0.42, 1, c);
@@ -226,8 +283,8 @@
     render(scene, k) {
       const g = scene.fx.glow;
       if (!g) return;
-      g.style.opacity = (k.inn * (0.75 - 0.55 * k.c)).toFixed(3);
-      g.style.transform = `translate3d(${(k.mx * 3).toFixed(2)}%,${(k.my * 3 - k.c * 8).toFixed(2)}%,0) scale(${(1 + k.c * 0.3).toFixed(3)})`;
+      put(g, 'opacity', (k.inn * (0.75 - 0.55 * k.c)).toFixed(3));
+      put(g, 'transform', `translate3d(${(k.mx * 3).toFixed(2)}%,${(k.my * 3 - k.c * 8).toFixed(2)}%,0) scale(${(1 + k.c * 0.3).toFixed(3)})`);
     }
   };
 
@@ -235,17 +292,36 @@
   FX['tandem-site'] = {
     live: true,
     markup() { return '<i class="cx-sheen" aria-hidden="true"></i>'; },
-    layout(scene) { scene.fx.sheen = scene.cover.querySelector('.cx-sheen'); },
+    // Хромовый блик: буквы тёмные, в окне-полосе .cx-band лежит белая копия букв; маска полосы повторяет
+    // прежний градиент блика (#262626 → #7c7c7c → #fff → #4f4f4f → #bdbdbd → #262626, 54 % ширины).
+    // Полоса едет transform, копия внутри — навстречу: буквы стоят, свет бежит, ничего не перерисовывается.
+    layout(scene) {
+      const f = scene.fx;
+      f.sheen = scene.cover.querySelector('.cx-sheen');
+      if (!f.band) {
+        f.band = document.createElement('span');
+        f.band.className = 'cx-band';
+        f.band.setAttribute('aria-hidden', 'true');
+        f.band.innerHTML = `<span class="cx-chrome">${spans(scene.project.title)}</span>`;
+        scene.coverT.append(f.band);
+        f.chrome = f.band.firstElementChild;
+        f.copies = [...f.chrome.children];
+        f.cache = [];
+      }
+    },
     render(scene, k) {
       const f = scene.fx;
       if (!f.sheen) return;
       // положение блика: проходит по названию при въезде и дальше со скроллом; курсор слегка ведёт его
       const sweep = -30 + k.inn * 80 + k.c * 70 + k.mx * 10 + Math.sin(k.time * 0.6) * 3;
-      const v = Math.round(sweep * 4) / 4;
-      if (v !== f.sx) { f.sx = v; scene.cover.style.setProperty('--sx', v + '%'); }
-      f.sheen.style.transform = `translate3d(${(sweep - 50).toFixed(2)}%,0,0) skewX(-18deg)`;
-      f.sheen.style.opacity = (0.9 * k.inn * (1 - range(0.5, 1, k.c))).toFixed(3);
-    }
+      // полоса — от sweep − 26 % до sweep + 28 % ширины названия
+      const x = sweep - 26;
+      put(f.band, 'transform', `translate3d(${(x / 0.54).toFixed(2)}%,0,0)`);
+      put(f.chrome, 'transform', `translate3d(${(-x).toFixed(2)}%,0,0)`);
+      put(f.sheen, 'transform', `translate3d(${(sweep - 50).toFixed(2)}%,0,0) skewX(-18deg)`);
+      put(f.sheen, 'opacity', (0.9 * k.inn * (1 - range(0.5, 1, k.c))).toFixed(3));
+    },
+    after(scene) { const f = scene.fx; if (f.copies) mirror(scene.coverLetters, f.copies, f.cache); }
   };
 
   window.REBIS_CASE_FX = FX;

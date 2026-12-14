@@ -3,8 +3,35 @@
   --ink:#161616;
   --umbra:#000;
   --pad:clamp(16px,2.2vw,32px);
-  --ease:cubic-bezier(.2,.7,.1,1);
+  /* движение: один язык на весь сайт — экспоненциальный выход, мягкий вход-выход, три длительности */
+  --ease:cubic-bezier(.19,1,.22,1);            /* expo.out */
+  --ease-io:cubic-bezier(.45,.05,.55,.95);     /* power2.inOut */
+  --t-1:.25s;--t-2:.6s;--t-3:1.2s;
+  --mono:'AM Mono',ui-monospace,'SF Mono',Menlo,monospace;
 }
+/* цифры времени — моноширинные, табличные: часы не дрожат */
+.mono,.tnum{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:'tnum' 1,'zero' 0}
+h1,h2,h3,.mf-close,.ct-h,.st-h{text-wrap:balance}
+p,.pr-d p{text-wrap:pretty}
+::selection{background:#161616;color:#f4f4f2}
+.is-night ::selection,.ui ::selection{background:#f4f4f2;color:#161616}
+
+/* ===== Слоган «Never Stop F✱cking Working.» ===== гротеск, середина — курсив Bodoni, ✱ — свой знак */
+.slogan{display:inline;font-family:'Golos Text',system-ui,sans-serif;letter-spacing:-.005em}
+.slogan .sl-f{font:italic 400 1.24em/1 'Bodoni Moda',serif;letter-spacing:.005em;white-space:nowrap}
+.am-star{display:inline-block;width:.68em;height:.68em;margin:0 .04em;vertical-align:.04em;overflow:visible;animation:am-turn 24s linear infinite}
+.am-star path{fill:none;stroke-width:1.35;stroke-linecap:round}
+.am-star .s-base path{stroke:currentColor}
+.am-star .s-base circle{fill:currentColor}
+.am-star .s-irid{opacity:0;animation:am-flare 9s ease-in-out infinite}
+.am-star .s-irid path{stroke:url(#am-irid);stroke-width:1.6}
+.am-star .s-irid circle{fill:url(#am-irid)}
+.slogan:hover .s-irid,.am-star:hover .s-irid,.ct-note:hover .s-irid{animation:none;opacity:1;transition:opacity var(--t-1) var(--ease)}
+@keyframes am-turn{to{transform:rotate(360deg)}}
+@keyframes am-flare{0%,84%,100%{opacity:0}90%{opacity:1}}
+.rm .am-star,.rm .am-star .s-irid{animation:none}
+.ct-note{opacity:.6;white-space:nowrap}
+.ct-note .am-star{width:.75em;height:.75em;vertical-align:-.05em}
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;background:var(--paper)}
 html.lenis,html.lenis body{height:auto}
@@ -21,15 +48,15 @@ p{margin:0}
 .ui{mix-blend-mode:difference;color:#fff}
 
 /* ===== Навигация =====
-   Знак Rebis проходит фазы Луны по ходу прокрутки (js/nav.js): вверху — половина, как на иконке вкладки.
+   Точка в знаке AM03. — Луна: она проходит фазы по ходу прокрутки (js/nav.js): вверху — половина, как на иконке вкладки.
    Пункты при наведении прокатываются: гротеск уходит вверх, снизу выкатывается то же слово курсивом Bodoni.
    Под текущим разделом стоит маленький диск и переезжает между пунктами. */
 .nav{position:fixed;z-index:50;top:0;left:0;right:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:calc(var(--pad)*.8) var(--pad)}
 .nav{transition:transform .7s var(--ease)}
 .nav.nav--away{transform:translateY(-110%)}
-.nav-logo{display:inline-flex;align-items:center;gap:10px;justify-self:start;font-family:'Bodoni Moda',serif;font-size:22px;letter-spacing:.01em;line-height:1}
-.nav-mark{width:22px;height:22px;overflow:visible;transition:transform .8s var(--ease)}
-.nav-mark circle{fill:none;stroke:currentColor;stroke-width:1.1}
+.nav-logo{display:inline-flex;align-items:baseline;gap:0;justify-self:start;font-family:'Bodoni Moda',serif;font-size:22px;letter-spacing:.01em;line-height:1}
+.nav-mark{width:.4em;height:.4em;margin-left:.07em;align-self:flex-end;margin-bottom:.02em;overflow:visible;transition:transform .8s var(--ease)}
+.nav-mark circle{fill:none;stroke:currentColor;stroke-width:2}
 .nav-mark .nm-lit{fill:currentColor}
 
 .nav-links{position:relative;display:flex;gap:30px;font-size:14px}
@@ -69,19 +96,13 @@ p{margin:0}
 .hero-static{display:none}
 
 .hero-copy{position:absolute;left:var(--pad);bottom:var(--pad);max-width:330px;z-index:5}
-.hc-def{font-size:13px;opacity:.72;margin-bottom:10px;max-width:250px}
+.hc-def{font-size:15px;line-height:1.2;margin-bottom:12px;white-space:nowrap}
 .hc-lead{font-size:16px;line-height:1.4}
 
 .hero-hint{position:absolute;left:50%;bottom:var(--pad);transform:translateX(-50%);text-align:center;font-size:13px;z-index:5;width:max-content;max-width:40vw}
 .hero-hint p{transition:opacity .6s var(--ease)}
 .hh-b{opacity:.6;margin-top:4px}
 
-.hero-meter{position:absolute;right:var(--pad);bottom:var(--pad);display:flex;align-items:center;gap:12px;z-index:5;font-size:13px}
-.hm-ico{width:30px;height:30px;display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
-.hm-ico i{border-radius:1px;background:url(../img/atlas.webp) 0 0/1600% 1600% no-repeat}
-.hm-t{display:flex;flex-direction:column;line-height:1.25}
-.hm-t span{opacity:.7}
-.hm-t b{font-weight:500}
 .hero-scroll{position:absolute;right:var(--pad);top:50%;transform:translateY(-50%) rotate(90deg);transform-origin:right center;font-size:12px;opacity:.7;z-index:5;white-space:nowrap}
 
 /* Подписи, которые видны только в тени */
@@ -131,11 +152,20 @@ p{margin:0}
 html:not(.has-cursor) .cursor,html:not(.has-cursor) .cur-ptr{display:none}
 
 /* ===== Загрузка: экран из плиток ===== */
-.loader{position:fixed;inset:0;z-index:100;background:#0b0b0c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px}
-.ld-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;width:min(264px,60vw)}
-.ld-grid i{display:block;aspect-ratio:1;border-radius:2px;background:url(../img/atlas.webp) 0 0/1600% 1600% no-repeat;opacity:0;transform:scale(.4);transition:opacity .35s,transform .5s var(--ease)}
-.ld-grid i.on{opacity:1;transform:none}
-.ld-count{font-size:15px;letter-spacing:.02em;font-variant-numeric:tabular-nums;opacity:.7;min-width:3ch;text-align:center}
+.loader{position:fixed;inset:0;z-index:100;background:#0b0b0c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px}
+/* Часы загрузчика (js/hero.js): «00:00» → «03:00», каждая цифра — 5×7 плиток из атласа наших сайтов.
+   Пустые клетки — тонкий контур; пока атлас не загружен, горящие клетки — контур поярче.
+   Клетка — табло: две грани, при смене поворачивается вперёд, волной слева направо. */
+.ld-clock{--c:clamp(10px,1.55vw,22px);display:grid;grid-template-columns:repeat(25,var(--c));gap:3px;perspective:700px}
+.ld-c{position:relative;width:var(--c);height:var(--c);transform-style:preserve-3d;transition:transform .46s var(--ease) var(--d,0s)}
+.ld-c b{position:absolute;inset:0;border-radius:2px;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:inset 0 0 0 1px #ffffff12}
+.ld-c b+b{transform:rotateX(180deg)}
+.ld-c b.lit{background:url(../img/atlas.webp) 0 0/1600% 1600% no-repeat;box-shadow:inset 0 0 0 1px #ffffff38,0 0 10px #9fc3ff14}
+.loader:not(.has-atlas) .ld-c b.lit{background:none;box-shadow:inset 0 0 0 1px #ffffff70}
+.ld-c.colon b.lit{border-radius:50%}
+.ld-clock.blink .ld-c.colon{animation:ld-blink .3s steps(1) 1}
+@keyframes ld-blink{50%{opacity:.12}}
+.ld-count{font-size:12px;letter-spacing:.04em;opacity:.45;min-width:4ch;text-align:center}
 .no-loader .loader{display:none}
 
 
@@ -150,7 +180,6 @@ html:not(.has-cursor) .cursor,html:not(.has-cursor) .cur-ptr{display:none}
   .hc-lead{font-size:14px;max-width:280px}
   .hero-hint{left:var(--pad);transform:none;text-align:left;max-width:62vw;font-size:12px}
   .hh-b{display:none}
-  .hero-meter .hm-t span{display:none}
   .hero-scroll{display:none}
   .tag-t b{font-size:20px}
   /* подпись стоит над головой, на бумаге: тёмная */
@@ -166,7 +195,7 @@ html:not(.has-cursor) .cursor,html:not(.has-cursor) .cur-ptr{display:none}
 .hs-p{position:absolute;width:auto;}
 .hs-s{height:84vh;top:calc(47vh - 84vh * .330);left:calc(50% - 25.2vh - 84vh * .75 * .502)}
 .hs-b{height:85vh;top:calc(47vh - 85vh * .366);left:calc(50% + 25.2vh - 85vh * .75 * .511)}
-.no-gl .hero-hint,.rm .hero-hint,.no-gl .hero-meter,.rm .hero-meter,.no-gl .tags,.rm .tags{display:none}
+.no-gl .hero-hint,.rm .hero-hint,.no-gl .tags,.rm .tags{display:none}
 .rm .loader{display:none}
 .rm .hero{height:100vh}
 @media (max-width:820px){.hs-s{height:56vh;top:calc(60vh - 56vh * .330);left:calc(50% - 12.6vh - 56vh * .75 * .502)}.hs-b{height:56.7vh;top:calc(60vh - 56.7vh * .366);left:calc(50% + 12.6vh - 56.7vh * .75 * .511)}.hs-word{top:14vh}}
@@ -314,10 +343,10 @@ html:not(.has-cursor) .cursor,html:not(.has-cursor) .cur-ptr{display:none}
 .ct-btn.main{background:var(--ink);color:#fff;border-color:var(--ink)}
 .ct-btn.main:hover{background:#000}
 .ct-empty{font-size:15px;opacity:.6}
-/* задняя обложка: снова REBIS и мы вдвоём на равных */
+/* задняя обложка: снова AM03. и мы вдвоём на равных */
 .ct-cover{--lake:clamp(240px,25vw,52svh);height:calc(27vw + var(--lake));position:relative;margin:10vh calc(-1 * var(--pad)) 0;isolation:isolate;overflow:hidden}
 .ct-word{margin:0;text-align:center;font:400 32vw/.86 'Bodoni Moda',serif;white-space:nowrap}
-.ct-word::after{height:var(--lake);content:'REBIS';display:block;transform:scaleY(-1);opacity:.45;mask-image:linear-gradient(transparent 8%,black)}
+.ct-word::after{height:var(--lake);content:'AM03.';display:block;transform:scaleY(-1);opacity:.45;mask-image:linear-gradient(transparent 8%,black)}
 .ct-type,.ct-water{display:none;width:100%}
 .ct-type{height:27vw}
 .ct-water{height:var(--lake);touch-action:pan-y pinch-zoom}
@@ -498,7 +527,7 @@ html:not(.has-cursor) .cursor,html:not(.has-cursor) .cur-ptr{display:none}
 .egg.in .egg-x{opacity:1}
 .rm .egg *{transition-duration:.01s!important;transition-delay:0s!important}
 
-.ct-drop{position:absolute;top:0;width:5px;height:5px;pointer-events:none;opacity:0;border-radius:50%;
+.ct-drop{position:absolute;top:0;width:5px;height:5px;pointer-events:none;opacity:0;border-radius:50%;will-change:transform,opacity;
   background:#fff;box-shadow:0 0 3px #3468a6,0 0 9px 2px #a5ceff;transform-origin:center}
 .ct-drop::before{content:'';position:absolute;left:2px;bottom:2px;width:1px;height:24px;
   background:linear-gradient(transparent,#7aa6de 78%,white)}
@@ -506,3 +535,24 @@ html:not(.has-cursor) .cursor,html:not(.has-cursor) .cur-ptr{display:none}
 
 .manifest.is-optical + #cases .dp-morpho .dp-cover-t{scale:var(--tile-title,none)}
 .manifest.is-optical + #cases .dp-morpho :is(.dp-cover-k,.dp-cover-s){visibility:var(--tile-meta,visible)}
+
+/* ===== Детали (js/details.js) ===== */
+/* часы студии в меню: зелёная точка «на связи», двоеточие мигает раз в секунду (1 Гц — спокойно для глаз) */
+.nav-time{display:inline-flex;align-items:center;gap:8px;margin:0 6px 0 0;font-size:13px;letter-spacing:.04em}
+.nav-time .mono{font-size:12.5px}
+.nt-dot{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.35;flex:none}
+/* в меню (разностный режим) цвет бы инвертировался — там точка белая и пульсирует; зелёная — в финале */
+.nav-time.is-on .nt-dot{opacity:1;animation:nt-pulse-w 2.4s var(--ease) infinite}
+@keyframes nt-pulse-w{0%{box-shadow:0 0 0 0 rgba(255,255,255,.5)}70%,100%{box-shadow:0 0 0 7px rgba(255,255,255,0)}}
+.nt-dot.is-on{background:#2fd37a;opacity:1;box-shadow:0 0 0 0 rgba(47,211,122,.5);animation:nt-pulse 2.4s var(--ease) infinite}
+@keyframes nt-pulse{0%{box-shadow:0 0 0 0 rgba(47,211,122,.45)}70%,100%{box-shadow:0 0 0 7px rgba(47,211,122,0)}}
+.nt-colon{font-weight:400;transition:opacity .2s}
+.nav-time.tock .nt-colon{opacity:.25}
+.rm .nt-dot{animation:none}
+@media (max-width:820px){.nav-time{display:none}}
+.ct-now{display:flex;align-items:center;gap:9px;margin-top:18px;font-size:14px;opacity:.75}
+/* тост: тихая плашка снизу по центру */
+.toast{position:fixed;left:50%;bottom:calc(var(--pad) + env(safe-area-inset-bottom,0px));z-index:120;margin:0;padding:11px 18px;border-radius:40px;
+  background:rgba(18,18,20,.92);color:#f4f4f2;font-size:14px;letter-spacing:.01em;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  transform:translate(-50%,16px);opacity:0;pointer-events:none;transition:opacity var(--t-2) var(--ease),transform var(--t-2) var(--ease)}
+.toast.in{opacity:1;transform:translate(-50%,0)}

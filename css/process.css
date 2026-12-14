@@ -119,3 +119,23 @@ html:not(.js) .pr-d{grid-template-rows:1fr;visibility:visible}
 @media(max-aspect-ratio:1/1){
   .pr-stage.is-night .pr-h,.pr-stage.is-night .pr-steps{opacity:calc(1 - .4 * var(--quiet,0))}
 }
+
+/* ===== 03:00 (js/process.js) ===== */
+/* таймкод ночи: моноширинные табличные цифры, в правом нижнем углу сцены */
+.pr-time{position:absolute;right:var(--pad);bottom:calc(var(--pad) * .9);z-index:4;margin:0;
+  font-size:12px;letter-spacing:.08em;color:var(--fg);opacity:0;pointer-events:none;transition:color .14s}
+.pr-time::before{content:'AM';margin-right:.9em;opacity:.45;letter-spacing:.12em}
+/* тишина перед взрывом: меню и текст раздела уходят, остаются ночь, точка и слоган */
+.nav{transition:transform .7s var(--ease),opacity var(--t-2) var(--ease)}
+.is-hush .nav{opacity:0;pointer-events:none}
+.pr-copy{transition:opacity var(--t-2) var(--ease)}
+.is-hush .pr-stage .pr-copy{opacity:0}
+.pr-hush{position:absolute;left:0;top:0;z-index:4;margin:0;display:flex;align-items:baseline;white-space:nowrap;pointer-events:none;
+  color:#eef2fb;font:400 clamp(22px,2.3vw,40px)/1 'Golos Text',sans-serif;letter-spacing:-.01em;will-change:transform;opacity:0}
+.pr-hush .sl-f{font:italic 400 1.24em/1 'Bodoni Moda',serif}
+.pr-hush .ph-s{display:inline-block;margin:0 .02em}
+.pr-hush .am-star{width:.8em;height:.8em;vertical-align:-.02em;animation:am-turn 24s linear infinite,pr-breathe 3.2s var(--ease-io) infinite;
+  filter:drop-shadow(0 0 6px rgba(190,215,255,.75))}
+.pr-hush .am-star .s-irid{animation-duration:4.6s}
+@keyframes pr-breathe{50%{scale:1.16}}
+@media (max-aspect-ratio:1/1){.pr-hush{font-size:clamp(16px,4.6vw,24px)}}
